@@ -128,6 +128,11 @@ footer { flex: none; border-top: 1px solid var(--line); padding: 8px 12px 12px; 
 #folder { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 6px; }
 #export { flex: 1; }
 #format { padding: 0 4px 0 8px; }
+#gifBox { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 1; padding: 12px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 24px #0006; display: grid; gap: 10px; white-space: nowrap; }
+#gifInfo { color: var(--dim); font-variant-numeric: tabular-nums; margin-left: auto; }
+#gifBox select { padding: 0 4px 0 8px; }
+#gifMake { flex: 1; }
+#gifBar { flex: 1; }
 #toast { position: absolute; bottom: 16px; z-index: 2; left: 50%; transform: translate(-50%, 8px); max-width: 90%; background: #2c2c2ef2; color: #fff; padding: 9px 16px; border-radius: 9px; opacity: 0; pointer-events: none; transition: .18s; box-shadow: 0 4px 18px #0005; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast.show button { pointer-events: auto; }

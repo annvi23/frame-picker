@@ -19,8 +19,11 @@ contextBridge.exposeInMainWorld('api', {
   deleteShots: (ids) => ipcRenderer.invoke('delete-shots', ids),
   chooseFolder: (current) => ipcRenderer.invoke('choose-folder', current),
   exportShots: (opts) => ipcRenderer.invoke('export-shots', opts),
+  exportGif: (opts) => ipcRenderer.invoke('export-gif', opts),
+  cancelGif: () => ipcRenderer.invoke('cancel-gif'),
   openFolder: (folder) => ipcRenderer.invoke('open-folder', folder),
   onOpenFiles: on('open-files'),
   onProxyProgress: on('proxy-progress'),
+  onGifProgress: on('gif-progress'),
   onCommand: on('command'),
 });

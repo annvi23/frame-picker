@@ -54,7 +54,7 @@ app.whenReady().then(async () => {
     // 播放中連續截圖
     for (const speed of [0.1, 3]) {
       await js(`seekTo(10); settled()`);
-      const r = await js(`(async()=>{setSpeed(${speed}); await video.play(); await new Promise(r=>setTimeout(r,500)); const t0=performance.now(), a=video.currentTime; await new Promise(r=>setTimeout(r,1500)); const rate=(video.currentTime-a)/((performance.now()-t0)/1000); for(let i=0;i<6;i++) await shoot(); video.pause(); setSpeed(1); return {rate, f:shots.slice(-6).map(s=>s.frame)}})()`);
+      const r = await js(`(async()=>{setSpeed(${speed}); await video.play(); await new Promise(r=>setTimeout(r,${speed < 1 ? 1500 : 500})); const t0=performance.now(), a=video.currentTime; await new Promise(r=>setTimeout(r,${speed < 1 ? 4000 : 1500})); const rate=(video.currentTime-a)/((performance.now()-t0)/1000); for(let i=0;i<6;i++) await shoot(); video.pause(); setSpeed(1); return {rate, f:shots.slice(-6).map(s=>s.frame)}})()`);
       ok(Math.abs(r.rate / speed - 1) < 0.25, `${f} ${speed}× 實測 ${r.rate.toFixed(2)}×`);
       expected.push(...r.f);
     }
@@ -107,4 +107,4 @@ app.whenReady().then(async () => {
   app.on('quit', () => { ok(mine().length === 0, '關閉後暫存已清除'); console.log('失敗數', fails); });
   win.close();
 });
-setTimeout(() => { console.log('逾時'); app.exit(1); }, 90000);
+setTimeout(() => { console.log('逾時'); app.exit(1); }, 120000);

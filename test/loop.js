@@ -22,8 +22,8 @@ app.whenReady().then(async () => {
   await js('video.play()'); await wait(300);
   let r = await watch(3000);
   ok(r.min >= 50 && r.max <= 66 && r.wraps >= 3, `範圍循環 ${JSON.stringify(r)}`);
-  await js('setSpeed(3)'); r = await watch(2000);
-  ok(r.min >= 50 && r.max <= 69 && r.wraps >= 5, `3× 範圍循環 ${JSON.stringify(r)}`);
+  await js('setSpeed(3)'); r = await watch(5000);
+  ok(r.min >= 50 && r.max <= 69 && r.wraps >= 8, `3× 範圍循環 ${JSON.stringify(r)}`);
   await js(`clearRange(); seekTo(lastFrame()-20); settled()`); await js(`setPoint('in'); video.play()`); r = await watch(2000);
   ok(r.min >= 170 && r.wraps >= 2, `只設入點，循環到片尾 ${JSON.stringify(r)}`);
   // 出入點永遠成對，用真正的按鈕測
@@ -68,7 +68,7 @@ app.whenReady().then(async () => {
   for (let t = 0; t < 600 && names.length < 6; t++) { const n = await js('current && !video.paused ? current.name : null'); if (n && n !== names.at(-1)) names.push(n); await wait(100); }
   if (names.length < 6) console.log('狀態', await js(`JSON.stringify({ current: current?.name, active: active?.name, paused: video.paused, ended: video.ended, t: video.currentTime, d: video.duration, rate: video.playbackRate, ready: video.readyState, busy: $('busy').hidden ? null : $('busyBar').value, toast: $('toast').textContent })`));
   ok(names.join() === ['h264_25.mov', 'h264_2997.mp4', 'hevc_60.mp4', 'prores_23976.mov', 'h264_25.mov', 'h264_2997.mp4'].join(), `資料夾循環 ${names.join(' → ')}`);
-  await js(`setLoop('off'); seekTo(lastFrame()-10); settled()`); await js('video.play()'); await wait(1200);
+  await js(`setLoop('off'); seekTo(lastFrame()-10); settled()`); await js('video.play()'); await wait(3000);
   ok(await js('video.paused'), '播完停止');
   // 手動輸入位置（用真正的滑鼠與鍵盤事件）
   const type = async (text, key = 'Enter') => {

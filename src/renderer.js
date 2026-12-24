@@ -140,6 +140,7 @@ function renderRange() {
   $('range').hidden = $('clearRange').hidden = !on;
   $('setIn').classList.toggle('set', on && current.in != null);
   $('setOut').classList.toggle('set', on && current.out != null);
+  renderGif();
   if (!on) return;
   const max = Math.max(1, lastFrame());
   $('range').style.left = `${(rangeIn() / max) * 100}%`;
@@ -196,6 +197,52 @@ function clearRange() {
   current.in = current.out = null;
   renderRange();
 }
+
+// ---------- 把出入點範圍輸出成 GIF ----------
+let gifOpen = false;
+let gifRunning = false;
+
+function renderGif() {
+  // 輸出中即使換了影片，也要看得到進度、能取消
+  const usable = gifRunning || hasRange();
+  if (!usable) gifOpen = false;
+  $('gif').hidden = !usable;
+  $('gif').classList.toggle('set', gifOpen || gifRunning);
+  $('gifBox').hidden = !gifOpen;
+  $('gifOptions').hidden = gifRunning;
+  $('gifRunning').hidden = !gifRunning;
+  if (gifRunning) $('gifInfo').textContent = t('exporting');
+  else if (gifOpen) {
+    const seconds = (rangeOut() - rangeIn() + 1) / current.fps;
+    $('gifInfo').textContent = t('gifLength', { s: seconds.toFixed(1) });
+  }
+}
+
+function toggleGif() {
+  if (!gifRunning && !hasRange()) { toast(t('gifNeedRange')); return; }
+  gifOpen = !gifOpen;
+  if (gifOpen) $('toast').classList.remove('show');
+  renderGif();
+}
+
+async function makeGif() {
+  if (gifRunning || !hasRange()) return;
+  const job = { videoId: current.id, from: rangeIn(), to: rangeOut(), size: Number($('gifSize').value), fps: Number($('gifFps').value) };
+  if (!folder && !(await pickFolder())) return;
+  if (gifRunning) return;
+  gifRunning = true;
+  $('gifBar').removeAttribute('value');
+  renderGif();
+  const target = folder;
+  const r = await api.exportGif({ ...job, folder: target }).catch((e) => ({ error: e.message }));
+  gifRunning = false;
+  // 成功就收起來；失敗或取消時留著，方便重試
+  if (r.file) gifOpen = false;
+  renderGif();
+  if (r.file) toast(t('gifDone', { size: `${Math.max(0.1, r.bytes / 1e6).toFixed(1)} MB` }), { label: t('showFolder'), run: () => api.openFolder(target) });
+  else if (r.error) toast(t('gifFailed', { error: r.error }));
+}
+api.onGifProgress((p) => { if (gifRunning) $('gifBar').value = p; });
 
 const LOOPS = { off: ['', 'loopOff'], one: ['1', 'loopOne'], folder: ['≡', 'loopFolder'] };
 let loopMode = 'off';
@@ -628,6 +675,10 @@ $('position').addEventListener('keydown', (e) => {
 $('setIn').onclick = () => setPoint('in');
 $('setOut').onclick = () => setPoint('out');
 $('clearRange').onclick = clearRange;
+$('gif').onclick = toggleGif;
+$('gifMake').onclick = makeGif;
+$('gifCancel').onclick = () => api.cancelGif();
+$('gifSize').onchange = $('gifFps').onchange = (e) => e.target.blur();
 $('loop').onclick = nextLoop;
 $('shoot').onclick = shoot;
 $('speed').oninput = (e) => setSpeed(Number(e.target.value));
@@ -663,9 +714,11 @@ window.addEventListener('keydown', (e) => {
     KeyO: () => setPoint('out'),
     KeyX: clearRange,
     KeyL: nextLoop,
+    KeyG: toggleGif,
     BracketLeft: () => setSpeed(video.playbackRate - 0.1),
     BracketRight: () => setSpeed(video.playbackRate + 0.1),
   };
+  if (gifOpen) actions.Escape = toggleGif;
   const run = actions[e.code];
   if (!run || !(current || (active && e.code.startsWith('Arrow') && /Up|Down/.test(e.code)))) return;
   e.preventDefault();
@@ -685,7 +738,7 @@ api.onOpenFiles(openPaths);
 api.onCommand((c) => {
   // 正在輸入時，全選指的是輸入框裡的文字，也不能誤刪截圖
   if (editing) { if (c === 'select-all') $('position').select(); return; }
-  ({ export: exportSelected, 'select-all': toggleAll, delete: removeSelected })[c]?.();
+  ({ export: exportSelected, gif: () => { if (current) toggleGif(); }, 'select-all': toggleAll, delete: removeSelected })[c]?.();
 });
 
 // ---------- 語言 ----------
@@ -701,6 +754,7 @@ function applyLanguage(next) {
   $('toast').classList.remove('show');
   if (!$('busy').hidden) $('busyText').textContent = t('preparing');
   setLoop(loopMode, true);
+  renderGif();
   renderFolder();
   renderPosition();
   renderShots();

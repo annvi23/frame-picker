@@ -29,6 +29,15 @@
         <strong data-text="dropHere"></strong>
         <div class="row"><button id="emptyFolder" class="primary" data-text="openFolder"></button><button id="emptyFile" data-text="openVideo"></button></div>
       </div>
+      <div id="gifBox" role="dialog" data-aria="gifTitle" hidden>
+        <div class="row"><strong data-text="gifTitle"></strong><span id="gifInfo"></span></div>
+        <div id="gifOptions" class="row">
+          <select id="gifSize" data-title="gifSize" data-aria="gifSize"><option value="480">480 px</option><option value="720" selected>720 px</option><option value="0" data-text="gifOriginal"></option></select>
+          <select id="gifFps" data-title="gifFps" data-aria="gifFps"><option value="10">10 fps</option><option value="15" selected>15 fps</option><option value="25">25 fps</option></select>
+          <button id="gifMake" class="primary" data-text="export"></button>
+        </div>
+        <div id="gifRunning" class="row" hidden><progress id="gifBar" max="1"></progress><button id="gifCancel" data-text="cancel"></button></div>
+      </div>
       <div id="toast" role="status"></div>
       <div id="busy" hidden><span id="busyText"></span><progress id="busyBar" max="1" value="0"></progress></div>
     </div>
@@ -53,6 +62,7 @@
           <button id="next" class="icon" data-title="nextTip" data-aria="next"><svg viewBox="0 0 20 20"><path d="M6 4.5v11l7.5-5.5z"/><rect x="14.2" y="4.5" width="1.8" height="11" rx=".6"/></svg></button>
           <button id="setOut" class="plain" data-title="setOutTip" data-text="setOut"></button>
           <button id="clearRange" class="plain" data-title="clearTip" hidden data-text="clear"></button>
+          <button id="gif" class="plain" data-title="gifTip" hidden>GIF</button>
         </div>
         <div class="group right">
           <button id="loop" class="icon" data-loop="off"><svg class="line" viewBox="0 0 20 20"><path d="M4 9V8a2.5 2.5 0 0 1 2.5-2.5H16M13.5 3 16 5.5 13.5 8M16 11v1a2.5 2.5 0 0 1-2.5 2.5H4M6.5 17 4 14.5 6.5 12"/></svg><span id="loopBadge"></span></button>

@@ -5,7 +5,7 @@ const fsp = fs.promises;
 const os = require('os');
 const { spawn } = require('child_process');
 const { Readable } = require('stream');
-const { parseProbe, buildName } = require('./util');
+const { parseProbe, buildName, buildGifName } = require('./util');
 const { LANGUAGES, translate } = require('./i18n');
 
 const isMac = process.platform === 'darwin';
@@ -24,6 +24,7 @@ const shots = new Map(); // id -> { file, video, frame, time, exported }
 const opened = new Map(); // 影片路徑 -> 讀取結果（Promise），同一支只讀一次
 const jobs = new Set();
 let proxyRun = null; // 正在轉預覽檔的影片
+let gifRun = null; // 正在輸出的 GIF
 let nextId = 1;
 let win;
 let language = 'zh';
@@ -98,6 +99,25 @@ async function handleRequest(request) {
     return await serveFile(file, request);
   } catch {
     return new Response('not found', { status: 404 });
+  }
+}
+
+// 還原成正方形像素；影片沒有標示色彩規格時，依畫面高度判斷，顏色才不會偏
+function squarePixels(info) {
+  const color = info.colorTagged ? '' : `:in_color_matrix=${info.height >= 720 ? 'bt709' : 'bt601'}`;
+  return `scale=iw*sar:ih${color},setsar=1`;
+}
+
+// 檔名已存在就換下一個編號，絕不覆蓋。write 遇到同名檔案時要丟出 EEXIST
+async function writeUnique(folder, base, ext, write) {
+  for (let n = 1; ; n++) {
+    const target = path.join(folder, `${base}${n > 1 ? `_${n}` : ''}.${ext}`);
+    try {
+      await write(target);
+      return target;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+    }
   }
 }
 
@@ -267,11 +287,9 @@ ipcMain.handle('save-shot', async (_e, { videoId, frame, time, data }) => {
   if (data) {
     await fsp.writeFile(file, Buffer.from(data));
   } else {
-    const matrix = v.info.height >= 720 ? 'bt709' : 'bt601';
-    const color = v.info.colorTagged ? '' : `:in_color_matrix=${matrix}`;
     const { code } = await runFfmpeg([
       '-ss', Math.max(0, (frame - 0.5) / v.info.fps).toFixed(6), '-i', v.path, '-map', '0:v:0',
-      '-frames:v', '1', '-vf', `scale=iw*sar:ih${color},setsar=1`, '-pix_fmt', 'rgb24', '-y', file,
+      '-frames:v', '1', '-vf', squarePixels(v.info), '-pix_fmt', 'rgb24', '-y', file,
     ]);
     if (code !== 0 || !fs.existsSync(file)) return null;
   }
@@ -305,16 +323,7 @@ ipcMain.handle('export-shots', async (_e, { ids, folder, format }) => {
       const body = format === 'jpg'
         ? nativeImage.createFromPath(s.file).toJPEG(95)
         : await fsp.readFile(s.file);
-      // wx：檔名已存在就換下一個編號，絕不覆蓋
-      for (let n = 1; ; n++) {
-        const target = path.join(folder, `${base}${n > 1 ? `_${n}` : ''}.${format}`);
-        try {
-          await fsp.writeFile(target, body, { flag: 'wx' });
-          break;
-        } catch (err) {
-          if (err.code !== 'EEXIST') throw err;
-        }
-      }
+      await writeUnique(folder, base, format, (target) => fsp.writeFile(target, body, { flag: 'wx' }));
       s.exported = true;
       done++;
     }
@@ -322,6 +331,53 @@ ipcMain.handle('export-shots', async (_e, { ids, folder, format }) => {
   } catch (err) {
     return { done, error: err.message };
   }
+});
+
+// 把入點到出點（兩格都包含）存成 GIF。先分析整段的顏色，再用這組顏色輸出；一律取自原始檔
+ipcMain.handle('export-gif', async (e, { videoId, from, to, size, fps, folder }) => {
+  const v = videos.get(videoId);
+  if (!v || gifRun) return { error: 'busy' };
+  const run = gifRun = { cancelled: false };
+  const id = nextId++;
+  const palette = path.join(session, `gif-${id}.png`);
+  const out = path.join(session, `gif-${id}.gif`);
+  const seconds = (to - from + 1) / v.info.fps;
+  const input = ['-ss', Math.max(0, (from - 0.5) / v.info.fps).toFixed(6), '-t', seconds.toFixed(6), '-i', v.path];
+  // 不超過影片本身的格數；範圍極短時提高張數，至少留下兩張
+  const rate = Math.min(v.info.fps, Math.max(fps, 2 / seconds));
+  const frames = `[0:v:0]setpts=PTS-STARTPTS,fps=${rate},${squarePixels(v.info)}`
+    + (size ? `,scale='min(${size},iw)':'min(${size},ih)':force_original_aspect_ratio=decrease:flags=lanczos` : '');
+  const step = async (args, onStderr) => {
+    if (run.cancelled) return false;
+    const { code, log } = await runFfmpeg([...input, ...args], onStderr, (p) => { run.process = p; });
+    if (run.cancelled) return false;
+    if (code !== 0) throw new Error(log.trim().split('\n').at(-1));
+    return true;
+  };
+  try {
+    if (!await fsp.access(folder, fs.constants.W_OK).then(() => true, () => false)) {
+      return { error: t('folderError', { name: path.basename(folder) || folder }) };
+    }
+    const ok = await step(['-filter_complex', `${frames},palettegen=reserve_transparent=0`, '-frames:v', '1', '-y', palette])
+      && await step(['-i', palette, '-filter_complex', `${frames}[x];[x][1:v]paletteuse=dither=sierra2_4a:diff_mode=rectangle`, '-loop', '0', '-y', out], (s) => {
+        const m = /time=(\d+):(\d+):([\d.]+)/.exec(s);
+        if (m && !e.sender.isDestroyed()) e.sender.send('gif-progress', Math.min(1, (+m[1] * 3600 + +m[2] * 60 + +m[3]) / seconds));
+      });
+    if (!ok) return { cancelled: true };
+    const name = buildGifName({ video: path.parse(v.path).name, from, to, fps: v.info.fps });
+    const file = await writeUnique(folder, name, 'gif', (target) => fsp.copyFile(out, target, fs.constants.COPYFILE_EXCL));
+    return { file, bytes: (await fsp.stat(file)).size };
+  } catch (err) {
+    return { error: err.message };
+  } finally {
+    gifRun = null;
+    await Promise.all([palette, out].map((f) => fsp.rm(f, { force: true }).catch(() => {})));
+  }
+});
+ipcMain.handle('cancel-gif', () => {
+  if (!gifRun) return;
+  gifRun.cancelled = true;
+  gifRun.process?.kill('SIGKILL');
 });
 
 ipcMain.handle('open-folder', (_e, folder) => shell.openPath(folder));
@@ -337,6 +393,7 @@ function buildMenu() {
       { label: t('menuOpenVideo'), accelerator: 'CmdOrCtrl+O', click: async () => notifyOpen(await chooseVideos()) },
       { label: t('menuOpenFolder'), accelerator: 'CmdOrCtrl+Shift+O', click: async () => notifyOpen(await chooseFolderToBrowse()) },
       { label: t('menuExport'), accelerator: 'CmdOrCtrl+E', click: send('export') },
+      { label: t('menuGif'), accelerator: 'CmdOrCtrl+G', click: send('gif') },
       ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit', label: t('quit') }])] },
     { label: t('menuCaptures'), submenu: [
       { label: t('menuSelectAll'), accelerator: 'CmdOrCtrl+A', click: send('select-all') },
