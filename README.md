@@ -2,6 +2,10 @@
 
 從影片裡挑畫面、一次匯出很多張截圖的小工具。支援 Mac 和 Windows，免費使用。
 
+**English**: Grab frames from videos and export many at once. Free for Mac and Windows. Download below, then choose English from the menu at the top right.
+
+**日本語**：動画からフレームを選び、まとめて書き出せる無料ツールです（Mac／Windows）。下の表からダウンロードし、右上のメニューで日本語を選んでください。
+
 ![FramePicker 畫面](docs/screenshot.png)
 
 ## 下載
@@ -9,10 +13,13 @@
 | 你的電腦 | 下載 |
 |---|---|
 | Mac（Apple 晶片，M1 以後） | [FramePicker-mac.dmg](https://github.com/annvi23/frame-picker/releases/latest/download/FramePicker-mac.dmg) |
+| Mac（Intel 晶片） | [FramePicker-mac-intel.dmg](https://github.com/annvi23/frame-picker/releases/latest/download/FramePicker-mac-intel.dmg) |
 | Windows（64 位元，安裝版） | [FramePicker-windows-setup.exe](https://github.com/annvi23/frame-picker/releases/latest/download/FramePicker-windows-setup.exe) |
 | Windows（64 位元，免安裝） | [FramePicker-windows-portable.exe](https://github.com/annvi23/frame-picker/releases/latest/download/FramePicker-windows-portable.exe) |
 
-目前不支援 Intel 晶片的 Mac。Windows 版還沒有在實機上測試，遇到問題歡迎到 [Issues](https://github.com/annvi23/frame-picker/issues) 回報。
+Mac 需要 macOS 13 以上。不確定是哪一種晶片，可以點左上角「蘋果選單 → 關於這台 Mac」：寫「晶片 Apple M…」選 Apple 晶片版，寫「處理器 Intel…」選 Intel 版。
+
+遇到問題歡迎到 [Issues](https://github.com/annvi23/frame-picker/issues) 回報。
 
 ### 第一次打開
 
@@ -37,11 +44,15 @@
 
 關閉 app 後，這次的截圖記錄會全部清除；已經匯出的圖片不受影響。
 
+### 語言
+
+介面有中文、日文和英文，在右上角的選單切換，app 會記住你的選擇。
+
 ### 播放
 
 - **速度**：0.1 到 3 倍。
-- **時間／影格**：兩種顯示方式隨時切換。
-- **出入點**：設好入點和出點後，會在這一段裡一直重播。
+- **時間／影格**：兩種顯示方式隨時切換。點一下左下角的數字可以直接輸入位置（例如 `1:23.5`），按 Enter 跳過去。
+- **出入點**：設好入點和出點後，會在這一段裡一直重播。時間軸上的兩個把手可以直接拖移調整。
 - **重複播放**：播完停止、重複同一支影片，或循環左側列表裡的所有影片。
 
 ### 快捷鍵
@@ -75,7 +86,13 @@ npm run setup:mac    # 編譯 Mac 版 ffmpeg
 npm start
 ```
 
-打包：`npm run dist:mac`。打包 Windows 版前先執行 `npm run setup:win`，再執行 `npm run dist:win`。
+打包：
+
+| 版本 | 準備 ffmpeg | 打包 |
+|---|---|---|
+| Mac（Apple 晶片） | `npm run setup:mac` | `npm run dist:mac` |
+| Mac（Intel） | `npm run setup:mac-intel` | `npm run dist:mac-intel` |
+| Windows | `npm run setup:win` | `npm run dist:win` |
 
 測試（需要另外安裝 ffmpeg）：
 
@@ -83,6 +100,7 @@ npm start
 mkdir -p /tmp/fp-videos && bash test/make-videos.sh /tmp/fp-videos
 npx electron test/e2e.js /tmp/fp-videos /tmp/fp-out
 npx electron test/loop.js /tmp/fp-videos
+npx electron test/lang.js /tmp/fp-videos /tmp/fp-out
 ```
 
 ## 使用的開源軟體
