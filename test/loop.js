@@ -4,6 +4,8 @@ const dir = require('path').resolve(process.argv.at(-1));
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 dialog.showMessageBoxSync = () => 0;
+// 測試用自己的設定資料夾，不動到平常使用的設定
+app.setPath('userData', require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'fp-test-')));
 require('../src/main.js');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0;
@@ -39,6 +41,9 @@ app.whenReady().then(async () => {
   ok(await js(`$('setIn').classList.contains('set') && $('setOut').classList.contains('set') && !$('range').hidden`), '兩個按鈕與範圍都有標示');
   // 用滑鼠拖移入點與出點
   await press(40, 'setIn'); await press(120, 'setOut');
+  // 小視窗、而且提示訊息還在畫面上時也要拖得動
+  win.setSize(1000, 720); await wait(400);
+  await js(`toast(t('samePoint'))`); await wait(250);
   const drag = async (side, frame) => {
     const p = await js(`(() => { const h = document.querySelector('#range b[data-side=${side}]').getBoundingClientRect(), b = $('band').getBoundingClientRect(); return { x: Math.round(h.x + 7), y: Math.round(h.y + 4), to: Math.round(b.x + b.width * ${frame} / lastFrame()) }; })()`);
     win.webContents.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y });
@@ -55,11 +60,13 @@ app.whenReady().then(async () => {
   r = await drag('out', 60); ok(!r.paused && Math.abs(r.out - 60) <= 1, '播放中拖移，放開後繼續播放');
   r = await watch(1500); ok(r.min >= 40 && r.max <= 62 && r.wraps >= 1, `拖移後照新範圍循環 ${JSON.stringify(r)}`);
   await js('video.pause()');
+  win.setSize(1440, 840); await wait(300);
   await js(`clearRange(); setLoop('one'); seekTo(lastFrame()-30); settled()`); await js('video.play()'); r = await watch(1800);
   ok(!r.paused && r.min < 20 && r.name === 'h264_25.mov', `重複單支 ${JSON.stringify(r)}`);
   await js(`setLoop('folder'); seekTo(lastFrame()-10); settled()`); await js(`video.play()`);
   const names = [];
-  for (let t = 0; t < 160 && names.length < 6; t++) { const n = await js('current && !video.paused ? current.name : null'); if (n && n !== names.at(-1)) names.push(n); await wait(100); }
+  for (let t = 0; t < 600 && names.length < 6; t++) { const n = await js('current && !video.paused ? current.name : null'); if (n && n !== names.at(-1)) names.push(n); await wait(100); }
+  if (names.length < 6) console.log('狀態', await js(`JSON.stringify({ current: current?.name, active: active?.name, paused: video.paused, ended: video.ended, t: video.currentTime, d: video.duration, rate: video.playbackRate, ready: video.readyState, busy: $('busy').hidden ? null : $('busyBar').value, toast: $('toast').textContent })`));
   ok(names.join() === ['h264_25.mov', 'h264_2997.mp4', 'hevc_60.mp4', 'prores_23976.mov', 'h264_25.mov', 'h264_2997.mp4'].join(), `資料夾循環 ${names.join(' → ')}`);
   await js(`setLoop('off'); seekTo(lastFrame()-10); settled()`); await js('video.play()'); await wait(1200);
   ok(await js('video.paused'), '播完停止');
@@ -92,4 +99,4 @@ app.whenReady().then(async () => {
     ok(await js(`$('controls').scrollWidth <= $('controls').clientWidth && $('shoot').getBoundingClientRect().right <= $('controls').getBoundingClientRect().right`), `視窗寬 ${w} 控制列沒有超出`); }
   console.log('失敗數', fails); win.close();
 });
-setTimeout(() => { console.log('逾時'); app.exit(1); }, 55000);
+setTimeout(() => { console.log('逾時'); app.exit(1); }, 150000);

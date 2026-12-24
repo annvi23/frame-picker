@@ -2,6 +2,8 @@ const $ = (id) => document.getElementById(id);
 const video = $('video');
 const videos = []; // { id, name, fps, duration, proxied, position }
 let shots = []; // { id, videoId, frame, time, selected, el }
+let language = 'zh';
+const t = (key, values) => translate(language, key, values);
 let current = null;
 let active = null; // 已點選的影片（可能還在載入）
 let browsing = null; // 左側正在看的資料夾
@@ -22,21 +24,21 @@ function clock(sec) {
   const t = Math.floor(sec * 10 + 1e-6);
   return `${pad(Math.floor(t / 36000))}:${pad(Math.floor(t / 600) % 60)}:${pad(Math.floor(t / 10) % 60)}.${t % 10}`;
 }
-const label = (frame, fps) => (mode === 'time' ? clock(frame / fps) : `${frame} 格`);
+const label = (frame, fps) => (mode === 'time' ? clock(frame / fps) : t('frameValue', { n: frame }));
 const lastFrame = () => Number($('seek').max);
 
 function toast(text, action) {
-  const t = $('toast');
-  t.textContent = text;
+  const box = $('toast');
+  box.textContent = text;
   if (action) {
     const b = document.createElement('button');
     b.textContent = action.label;
     b.onclick = action.run;
-    t.append(b);
+    box.append(b);
   }
-  t.classList.add('show');
+  box.classList.add('show');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove('show'), action ? 6000 : 3500);
+  toast.timer = setTimeout(() => box.classList.remove('show'), action ? 6000 : 3500);
 }
 
 function fillTrack(el) {
@@ -58,10 +60,10 @@ let editing = false;
 
 // 時間可以寫成 83.5、1:23.5 或 0:01:23.5；影格寫數字就好。看不懂就回傳 null
 function parsePosition(text, fps) {
-  const t = text.normalize('NFKC').replace(/[\s格]/g, '');
-  if (mode === 'frame') return /^\d+$/.test(t) ? Number(t) : null;
-  if (!/^(\d+:){0,2}(\d+\.?\d*|\.\d+)$/.test(t)) return null;
-  const sec = t.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+  const typed = text.normalize('NFKC').replace(/[\s格f]/gi, '');
+  if (mode === 'frame') return /^\d+$/.test(typed) ? Number(typed) : null;
+  if (!/^(\d+:){0,2}(\d+\.?\d*|\.\d+)$/.test(typed)) return null;
+  const sec = typed.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
   return Math.ceil(sec * fps - 1e-6);
 }
 
@@ -81,7 +83,7 @@ function endEdit(apply) {
   const el = $('position');
   const changed = el.value !== el.dataset.before;
   const frame = apply && changed && current ? parsePosition(el.value, current.fps) : null;
-  if (apply && changed && frame === null) toast(mode === 'time' ? '時間請輸入像 1:23.5 這樣的格式' : '影格請輸入數字');
+  if (apply && changed && frame === null) toast(mode === 'time' ? t('badTime') : t('badFrame'));
   el.blur();
   if (frame !== null) seekTo(frame);
   else renderPosition();
@@ -89,12 +91,12 @@ function endEdit(apply) {
 
 function renderShots() {
   const sel = shots.filter((s) => s.selected).length;
-  $('count').textContent = shots.length ? `已選 ${sel}／${shots.length}` : '';
+  $('count').textContent = shots.length ? t('selected', { n: sel, total: shots.length }) : '';
   $('hint').hidden = shots.length > 0;
   $('all').hidden = !shots.length;
-  $('all').textContent = sel === shots.length ? '取消全選' : '全選';
+  $('all').textContent = sel === shots.length ? t('selectNone') : t('selectAll');
   $('export').disabled = $('remove').disabled = !sel;
-  $('export').textContent = sel ? `匯出 ${sel} 張` : '匯出';
+  $('export').textContent = sel ? t('exportN', { n: sel }) : t('export');
   for (const s of shots) {
     s.el.classList.toggle('sel', s.selected);
     s.el.setAttribute('aria-pressed', s.selected);
@@ -153,7 +155,7 @@ function setPoint(side) {
   if (side === 'in' && f > to) to = lastFrame();
   if (side === 'out' && f < from) from = 0;
   if (from >= to) {
-    toast('入點和出點不能在同一格，請先移動到別的位置');
+    toast(t('samePoint'));
     return;
   }
   current.in = from;
@@ -195,15 +197,15 @@ function clearRange() {
   renderRange();
 }
 
-const LOOPS = { off: ['', '播完停止'], one: ['1', '重複播放這支影片'], folder: ['≡', '循環播放列表裡的影片'] };
+const LOOPS = { off: ['', 'loopOff'], one: ['1', 'loopOne'], folder: ['≡', 'loopFolder'] };
 let loopMode = 'off';
 function setLoop(next, quiet) {
   loopMode = next;
   $('loop').dataset.loop = next;
   $('loopBadge').textContent = LOOPS[next][0];
-  $('loop').title = `${LOOPS[next][1]}（L 切換）`;
-  $('loop').setAttribute('aria-label', LOOPS[next][1]);
-  if (!quiet) toast(LOOPS[next][1]);
+  $('loop').title = t('loopTip', { mode: t(LOOPS[next][1]) });
+  $('loop').setAttribute('aria-label', t(LOOPS[next][1]));
+  if (!quiet) toast(t(LOOPS[next][1]));
 }
 const nextLoop = () => setLoop({ off: 'one', one: 'folder', folder: 'off' }[loopMode]);
 
@@ -345,13 +347,13 @@ async function showVideo(v) {
     v.proxied = true;
     video.removeAttribute('src');
     video.load();
-    setBusy('正在準備預覽（截圖仍會使用原始畫質）', v.progress);
+    setBusy(t('preparing'), v.progress);
     ok = await api.makeProxy(v.id);
     if (token !== loadToken) return;
     ok = ok && await tryLoad(`app://local/proxy/${v.id}`);
     if (token !== loadToken) return;
     setBusy(null);
-    if (!ok) { v.proxied = false; toast(`「${v.name}」無法播放`); return; }
+    if (!ok) { v.proxied = false; toast(t('cannotPlay', { name: v.name })); return; }
   }
   const duration = Number.isFinite(video.duration) ? video.duration : v.duration;
   $('seek').max = Math.max(0, Math.round(duration * v.fps) - 1);
@@ -402,8 +404,8 @@ const thumbs = new IntersectionObserver((entries) => {
 async function fillThumb(el) {
   const r = await api.thumb(el.dataset.path);
   const note = el.querySelector('small');
-  if (r.cloud) note.textContent = '在雲端，點選後下載';
-  else if (r.error) note.textContent = '無法讀取';
+  if (r.cloud) note.textContent = t('inCloud');
+  else if (r.error) note.textContent = t('unreadable');
   else {
     note.textContent = r.duration ? shortClock(r.duration) : '';
     if (r.url) {
@@ -444,12 +446,12 @@ function renderList(title, folders, files) {
   thumbs.disconnect();
   $('browser').hidden = $('toggle').hidden = false;
   $('up').hidden = !browsing?.parent;
-  $('where').textContent = $('where').title = title;
+  $('where').textContent = $('where').title = title ?? t('openedVideos');
   $('list').replaceChildren(...folders.map((f) => makeItem(f, true)), ...files.map((f) => makeItem(f, false)));
   if (!folders.length && !files.length) {
     const p = document.createElement('p');
     p.className = 'none';
-    p.textContent = '這個資料夾沒有影片';
+    p.textContent = t('noVideos');
     $('list').append(p);
   }
   $('list').scrollTop = 0;
@@ -476,7 +478,7 @@ async function openPaths(paths) {
   for (const f of files) if (!loose.some((x) => x.path === f)) loose.push({ path: f, name: baseName(f) });
   browseToken++;
   browsing = null;
-  renderList('開啟的影片', [], loose);
+  renderList(null, [], loose);
   await openVideo(files[0]);
 }
 
@@ -520,7 +522,7 @@ async function shoot() {
 
   const el = document.createElement('button');
   el.className = 'shot saving';
-  el.title = `${v.name}\n點一下選取，點兩下回到這一格`;
+  el.title = `${v.name}\n${t('shotTip')}`;
   el.innerHTML = '<span class="pic"><span class="tick">✓</span></span><span class="cap"></span>';
   el.querySelector('.pic').prepend(thumb);
   const shot = { id: null, videoId: v.id, frame, fps: v.fps, selected: true, el };
@@ -547,7 +549,7 @@ async function shoot() {
       shots = shots.filter((s) => s !== shot);
       el.remove();
       renderShots();
-      toast('這張截圖沒有存成功，請再試一次');
+      toast(t('captureFailed'));
     }
   })();
   await shot.saved;
@@ -569,12 +571,16 @@ async function removeSelected() {
   await api.deleteShots(gone.map((s) => s.id).filter(Boolean));
 }
 
+function renderFolder() {
+  $('folder').textContent = folder ? t('exportTo', { name: folder.split(/[\\/]/).pop() || folder }) : t('chooseFolder');
+  $('folder').title = folder || t('chooseFolderTip');
+}
+
 async function pickFolder() {
   const f = await api.chooseFolder(folder);
   if (f) {
     folder = f;
-    $('folder').textContent = `匯出到：${f.split(/[\\/]/).pop() || f}`;
-    $('folder').title = f;
+    renderFolder();
   }
   return !!f;
 }
@@ -587,12 +593,12 @@ async function exportSelected() {
   try {
     if (!folder && !(await pickFolder())) return;
     $('export').disabled = true;
-    $('export').textContent = '匯出中…';
+    $('export').textContent = t('exporting');
     await Promise.all(picked.map((s) => s.saved));
     const target = folder;
     const r = await api.exportShots({ ids: picked.map((s) => s.id).filter(Boolean), folder: target, format: $('format').value });
-    if (r.error) toast(`匯出了 ${r.done} 張後失敗：${r.error}`);
-    else toast(`已匯出 ${r.done} 張`, { label: '打開資料夾', run: () => api.openFolder(target) });
+    if (r.error) toast(t('exportFailed', { n: r.done, error: r.error }));
+    else toast(t('exported', { n: r.done }), { label: t('showFolder'), run: () => api.openFolder(target) });
   } finally {
     exporting = false;
     renderShots();
@@ -681,6 +687,40 @@ api.onCommand((c) => {
   if (editing) { if (c === 'select-all') $('position').select(); return; }
   ({ export: exportSelected, 'select-all': toggleAll, delete: removeSelected })[c]?.();
 });
-renderShots();
+
+// ---------- 語言 ----------
+function applyLanguage(next) {
+  if (editing) endEdit(false);
+  language = next;
+  document.documentElement.lang = HTML_LANG[next];
+  $('language').value = next;
+  for (const el of document.querySelectorAll('[data-text]')) el.textContent = t(el.dataset.text);
+  for (const el of document.querySelectorAll('[data-title]')) el.title = t(el.dataset.title);
+  for (const el of document.querySelectorAll('[data-aria]')) el.setAttribute('aria-label', t(el.dataset.aria));
+  for (const s of shots) s.el.title = `${videos.find((v) => v.id === s.videoId).name}\n${t('shotTip')}`;
+  $('toast').classList.remove('show');
+  if (!$('busy').hidden) $('busyText').textContent = t('preparing');
+  setLoop(loopMode, true);
+  renderFolder();
+  renderPosition();
+  renderShots();
+  // 重畫列表，讓標題與提示也換成新語言；捲動位置維持不變
+  if (!$('browser').hidden || !$('toggle').hidden) {
+    const { hidden } = $('browser');
+    const top = $('list').scrollTop;
+    if (browsing) renderList(browsing.name, browsing.folders, browsing.files);
+    else renderList(null, [], loose);
+    $('browser').hidden = hidden;
+    $('list').scrollTop = top;
+  }
+}
+$('language').append(...Object.entries(LANGUAGES).map(([code, name]) => new Option(name, code)));
+$('language').onchange = (e) => {
+  applyLanguage(e.target.value);
+  api.setLanguage(e.target.value);
+  e.target.blur();
+};
+
 setSpeed(1);
-setLoop('off', true);
+applyLanguage('zh');
+api.getLanguage().then((saved) => { if (saved !== language) applyLanguage(saved); });

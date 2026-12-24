@@ -5,6 +5,8 @@ const on = (channel) => (fn) => ipcRenderer.on(channel, (_e, ...args) => fn(...a
 contextBridge.exposeInMainWorld('api', {
   isMac: process.platform === 'darwin',
   pathOf: (file) => webUtils.getPathForFile(file),
+  getLanguage: () => ipcRenderer.invoke('get-language'),
+  setLanguage: (lang) => ipcRenderer.invoke('set-language', lang),
   chooseVideos: () => ipcRenderer.invoke('choose-videos'),
   chooseBrowse: () => ipcRenderer.invoke('choose-browse'),
   listFolder: (folder) => ipcRenderer.invoke('list-folder', folder),

@@ -17,6 +17,11 @@ button, select { font: inherit; color: inherit; border: 0; border-radius: 6px; h
 button:not(:disabled):active { filter: brightness(.88); }
 button:disabled { opacity: .4; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:lang(ja) body { font-family: -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif; }
+:lang(en) body { font-family: -apple-system, "Segoe UI", sans-serif; }
+button { white-space: nowrap; }
+#language { background: none; padding: 0 4px; color: var(--dim); flex: none; }
+#language:hover { background: var(--fill); color: var(--text); }
 .plain { background: none; padding: 0 8px; color: var(--dim); }
 .plain:not(:disabled):hover { background: var(--fill); color: var(--text); }
 .primary { background: var(--accent); color: #fff; font-weight: 600; padding: 0 18px; }
@@ -70,7 +75,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .group { display: flex; align-items: center; gap: 6px; }
 .group.left, .group.right { flex: 1; min-width: 0; white-space: nowrap; }
 .group.right { justify-content: flex-end; }
-#position { font: inherit; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: inherit; width: 92px; height: 26px; flex: none; margin-left: -6px; padding: 0 5px; border: 1px solid transparent; border-radius: 6px; background: none; user-select: text; cursor: text; }
+#position { font: inherit; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: inherit; width: 102px; height: 26px; flex: none; margin-left: -6px; padding: 0 5px; border: 1px solid transparent; border-radius: 6px; background: none; user-select: text; cursor: text; }
 #position:hover { background: var(--fill); }
 #position:focus { background: var(--panel); border-color: var(--accent); outline: none; }
 #total { color: var(--dim); font-variant-numeric: tabular-nums; }
@@ -123,6 +128,7 @@ footer { flex: none; border-top: 1px solid var(--line); padding: 8px 12px 12px; 
 #folder { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 6px; }
 #export { flex: 1; }
 #format { padding: 0 4px 0 8px; }
-#toast { position: fixed; bottom: 118px; left: 50%; transform: translate(-50%, 8px); max-width: 60%; background: #2c2c2ef2; color: #fff; padding: 9px 16px; border-radius: 9px; opacity: 0; pointer-events: none; transition: .18s; box-shadow: 0 4px 18px #0005; }
-#toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#toast { position: absolute; bottom: 16px; z-index: 2; left: 50%; transform: translate(-50%, 8px); max-width: 90%; background: #2c2c2ef2; color: #fff; padding: 9px 16px; border-radius: 9px; opacity: 0; pointer-events: none; transition: .18s; box-shadow: 0 4px 18px #0005; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast.show button { pointer-events: auto; }
 #toast button { height: 22px; margin-left: 10px; background: #ffffff26; }

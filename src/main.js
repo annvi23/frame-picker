@@ -6,6 +6,7 @@ const os = require('os');
 const { spawn } = require('child_process');
 const { Readable } = require('stream');
 const { parseProbe, buildName } = require('./util');
+const { LANGUAGES, translate } = require('./i18n');
 
 const isMac = process.platform === 'darwin';
 const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi', 'mxf', 'mts', 'm2ts', 'ts', 'wmv', 'flv', 'mpg', 'mpeg', '3gp'];
@@ -25,6 +26,17 @@ const jobs = new Set();
 let proxyRun = null; // 正在轉預覽檔的影片
 let nextId = 1;
 let win;
+let language = 'zh';
+const t = (key, values) => translate(language, key, values);
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+
+// 語言是唯一會保留到下次開啟的設定
+function loadLanguage() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')).language;
+    if (Object.hasOwn(LANGUAGES, saved)) language = saved;
+  } catch { /* 第一次開啟，使用預設的中文 */ }
+}
 let quitting = false;
 
 protocol.registerSchemesAsPrivileged([
@@ -80,7 +92,7 @@ async function handleRequest(request) {
   if (parts[0] === 'video') file = videos.get(parts[1])?.path;
   else if (parts[0] === 'proxy') file = videos.get(parts[1])?.proxy;
   else if (parts[0] === 'thumb') file = videos.get(parts[1])?.thumb;
-  else if (parts.length === 1 && ['index.html', 'renderer.js', 'style.css'].includes(parts[0])) file = path.join(__dirname, parts[0]);
+  else if (parts.length === 1 && ['index.html', 'i18n.js', 'renderer.js', 'style.css'].includes(parts[0])) file = path.join(__dirname, parts[0]);
   if (!file) return new Response('not found', { status: 404 });
   try {
     return await serveFile(file, request);
@@ -102,7 +114,7 @@ function addVideo(file) {
 async function readVideo(file) {
   const { log } = await runFfmpeg(['-i', file]);
   const info = parseProbe(log);
-  if (!info) return { error: `無法讀取「${path.basename(file)}」，這可能不是影片檔。` };
+  if (!info) return { error: t('notVideo', { name: path.basename(file) }) };
   const id = String(nextId++);
   videos.set(id, { path: file, info });
   return { id, path: file, name: path.basename(file), ...info };
@@ -116,7 +128,7 @@ async function listFolder(folder) {
   try {
     entries = await fsp.readdir(folder, { withFileTypes: true });
   } catch {
-    return { error: `無法打開資料夾「${path.basename(folder) || folder}」` };
+    return { error: t('folderError', { name: path.basename(folder) || folder }) };
   }
   for (const e of entries) {
     if (e.name.startsWith('.') || e.name.startsWith('$')) continue;
@@ -173,7 +185,7 @@ function cancelProxy(exceptId) {
 }
 
 async function chooseFolderToBrowse() {
-  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], buttonLabel: '打開' });
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], buttonLabel: t('open') });
   return r.canceled ? [] : r.filePaths;
 }
 
@@ -184,11 +196,18 @@ function notifyOpen(files) {
 async function chooseVideos() {
   const r = await dialog.showOpenDialog(win, {
     properties: ['openFile', 'multiSelections'],
-    filters: [{ name: '影片', extensions: VIDEO_EXT }, { name: '所有檔案', extensions: ['*'] }],
+    filters: [{ name: t('videos'), extensions: VIDEO_EXT }, { name: t('allFiles'), extensions: ['*'] }],
   });
   return r.canceled ? [] : r.filePaths;
 }
 
+ipcMain.handle('get-language', () => language);
+ipcMain.handle('set-language', async (_e, next) => {
+  if (!Object.hasOwn(LANGUAGES, next)) return;
+  language = next;
+  buildMenu();
+  await fsp.writeFile(settingsFile(), JSON.stringify({ language })).catch(() => {});
+});
 ipcMain.handle('choose-videos', chooseVideos);
 ipcMain.handle('choose-browse', chooseFolderToBrowse);
 ipcMain.handle('add-video', (_e, file) => addVideo(file));
@@ -270,7 +289,7 @@ ipcMain.handle('delete-shots', async (_e, ids) => {
 
 ipcMain.handle('choose-folder', async (_e, current) => {
   const r = await dialog.showOpenDialog(win, {
-    title: '選擇匯出資料夾', buttonLabel: '選擇', defaultPath: current || app.getPath('pictures'),
+    title: t('chooseFolderTip'), buttonLabel: t('choose'), defaultPath: current || app.getPath('pictures'),
     properties: ['openDirectory', 'createDirectory'],
   });
   return r.canceled ? null : r.filePaths[0];
@@ -311,19 +330,19 @@ function buildMenu() {
   const send = (cmd) => () => win?.webContents.send('command', cmd);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(isMac ? [{ label: app.name, submenu: [
-      { role: 'about', label: `關於 ${app.name}` }, { type: 'separator' },
-      { role: 'hide', label: '隱藏' }, { role: 'hideOthers', label: '隱藏其他' }, { type: 'separator' },
-      { role: 'quit', label: '結束' }] }] : []),
-    { label: '檔案', submenu: [
-      { label: '開啟影片…', accelerator: 'CmdOrCtrl+O', click: async () => notifyOpen(await chooseVideos()) },
-      { label: '開啟資料夾…', accelerator: 'CmdOrCtrl+Shift+O', click: async () => notifyOpen(await chooseFolderToBrowse()) },
-      { label: '匯出選取的截圖…', accelerator: 'CmdOrCtrl+E', click: send('export') },
-      ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit', label: '結束' }])] },
-    { label: '截圖', submenu: [
-      { label: '全選／取消全選', accelerator: 'CmdOrCtrl+A', click: send('select-all') },
-      { label: '刪除選取的截圖', accelerator: 'CmdOrCtrl+Backspace', click: send('delete') }] },
-    { label: '視窗', submenu: [
-      { role: 'minimize', label: '縮到最小' }, { role: 'togglefullscreen', label: '全螢幕' }] },
+      { role: 'about', label: t('about', { app: app.name }) }, { type: 'separator' },
+      { role: 'hide', label: t('hide') }, { role: 'hideOthers', label: t('hideOthers') }, { type: 'separator' },
+      { role: 'quit', label: t('quit') }] }] : []),
+    { label: t('menuFile'), submenu: [
+      { label: t('menuOpenVideo'), accelerator: 'CmdOrCtrl+O', click: async () => notifyOpen(await chooseVideos()) },
+      { label: t('menuOpenFolder'), accelerator: 'CmdOrCtrl+Shift+O', click: async () => notifyOpen(await chooseFolderToBrowse()) },
+      { label: t('menuExport'), accelerator: 'CmdOrCtrl+E', click: send('export') },
+      ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit', label: t('quit') }])] },
+    { label: t('menuCaptures'), submenu: [
+      { label: t('menuSelectAll'), accelerator: 'CmdOrCtrl+A', click: send('select-all') },
+      { label: t('menuDelete'), accelerator: 'CmdOrCtrl+Backspace', click: send('delete') }] },
+    { label: t('menuWindow'), submenu: [
+      { role: 'minimize', label: t('minimize') }, { role: 'togglefullscreen', label: t('fullscreen') }] },
   ]));
 }
 
@@ -342,8 +361,8 @@ function createWindow() {
     const left = [...shots.values()].filter((s) => !s.exported).length;
     if (!left) return;
     const choice = dialog.showMessageBoxSync(win, {
-      type: 'warning', buttons: ['關閉並清除', '取消'], defaultId: 1, cancelId: 1,
-      message: `還有 ${left} 張截圖沒有匯出`, detail: '關閉後，這次的截圖記錄會全部清除。',
+      type: 'warning', buttons: [t('closeYes'), t('cancel')], defaultId: 1, cancelId: 1,
+      message: t('closeTitle', { n: left }), detail: t('closeDetail'),
     });
     if (choice === 1) e.preventDefault();
     else quitting = true;
@@ -365,6 +384,7 @@ function cleanStale() {
 
 app.whenReady().then(() => {
   cleanStale();
+  loadLanguage();
   session = fs.mkdtempSync(path.join(os.tmpdir(), `${TMP_PREFIX}${process.pid}-`));
   protocol.handle('app', handleRequest);
   buildMenu();

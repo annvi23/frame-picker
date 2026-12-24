@@ -7,6 +7,8 @@ const [inDir, outDir] = process.argv.slice(-2).map((p) => path.resolve(p));
 fs.mkdirSync(outDir, { recursive: true });
 dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [outDir] });
 dialog.showMessageBoxSync = () => 0;
+// 測試用自己的設定資料夾，不動到平常使用的設定
+app.setPath('userData', require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'fp-test-')));
 require('../src/main.js');
 // 測試視窗被蓋住時也要照常繪製
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');

@@ -8,15 +8,16 @@
 </head>
 <body>
 <header>
-  <button id="toggle" class="icon" title="顯示／隱藏影片列表" aria-label="顯示／隱藏影片列表" hidden><svg viewBox="0 0 20 20" class="line"><rect x="2.5" y="4" width="15" height="12" rx="2.5"/><path d="M7.5 4v12"/></svg></button>
+  <button id="toggle" class="icon" data-title="toggleList" data-aria="toggleList" hidden><svg viewBox="0 0 20 20" class="line"><rect x="2.5" y="4" width="15" height="12" rx="2.5"/><path d="M7.5 4v12"/></svg></button>
   <strong id="title"></strong>
-  <button id="openFolder" class="plain">開啟資料夾</button>
-  <button id="open" class="plain">開啟影片</button>
+  <select id="language" data-title="language" data-aria="language"></select>
+  <button id="openFolder" class="plain" data-text="openFolder"></button>
+  <button id="open" class="plain" data-text="openVideo"></button>
 </header>
 
 <main>
-  <nav id="browser" aria-label="影片列表" hidden>
-    <div class="head"><button id="up" class="icon" title="上一層資料夾" aria-label="上一層資料夾"><svg viewBox="0 0 20 20" class="line"><path d="M12 4.5 6.5 10l5.5 5.5"/></svg></button><strong id="where"></strong></div>
+  <nav id="browser" data-aria="videoList" hidden>
+    <div class="head"><button id="up" class="icon" data-title="parentFolder" data-aria="parentFolder"><svg viewBox="0 0 20 20" class="line"><path d="M12 4.5 6.5 10l5.5 5.5"/></svg></button><strong id="where"></strong></div>
     <div id="list"></div>
   </nav>
   <section id="player">
@@ -25,58 +26,59 @@
       <div id="flash"></div>
       <div id="empty">
         <svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="10" width="38" height="28" rx="5"/><path d="M20 18.5v11l9-5.5z"/></svg>
-        <strong>把影片或資料夾拖進來</strong>
-        <div class="row"><button id="emptyFolder" class="primary">開啟資料夾</button><button id="emptyFile">開啟影片</button></div>
+        <strong data-text="dropHere"></strong>
+        <div class="row"><button id="emptyFolder" class="primary" data-text="openFolder"></button><button id="emptyFile" data-text="openVideo"></button></div>
       </div>
+      <div id="toast" role="status"></div>
       <div id="busy" hidden><span id="busyText"></span><progress id="busyBar" max="1" value="0"></progress></div>
     </div>
 
     <div id="controls" class="off">
       <div id="track">
-        <input id="seek" type="range" min="0" max="0" step="1" value="0" aria-label="播放位置">
-        <div id="band"><div id="range" hidden><b data-side="in" title="拖移入點"></b><b data-side="out" title="拖移出點"></b></div></div>
+        <input id="seek" type="range" min="0" max="0" step="1" value="0" data-aria="seekBar">
+        <div id="band"><div id="range" hidden><b data-side="in" data-title="dragIn"></b><b data-side="out" data-title="dragOut"></b></div></div>
         <div id="marks"></div>
       </div>
       <div class="row">
         <div class="group left">
-          <input id="position" type="text" value="00:00:00.0" spellcheck="false" autocomplete="off" aria-label="目前位置" title="點一下可以輸入位置，按 Enter 跳過去"><span id="total"></span>
-          <div class="segment" role="group" aria-label="顯示方式">
-            <button data-mode="time" class="on">時間</button><button data-mode="frame">影格</button>
+          <input id="position" type="text" value="00:00:00.0" spellcheck="false" autocomplete="off" data-aria="position" data-title="positionTip"><span id="total"></span>
+          <div class="segment" role="group" data-aria="displayMode">
+            <button data-mode="time" class="on" data-text="time"></button><button data-mode="frame" data-text="frame"></button>
           </div>
         </div>
         <div class="group middle">
-          <button id="setIn" class="plain" title="把目前這一格設為入點（I）">入點</button>
-          <button id="prev" class="icon" title="上一格（←）" aria-label="上一格"><svg viewBox="0 0 20 20"><path d="M14 4.5v11L6.5 10z"/><rect x="4" y="4.5" width="1.8" height="11" rx=".6"/></svg></button>
-          <button id="play" class="icon big" title="播放／暫停（空白鍵）" aria-label="播放／暫停"><svg viewBox="0 0 20 20"><path class="p" d="M6 3.8v12.4L16.2 10z"/><path class="s" d="M5.5 4h3v12h-3zM11.5 4h3v12h-3z"/></svg></button>
-          <button id="next" class="icon" title="下一格（→）" aria-label="下一格"><svg viewBox="0 0 20 20"><path d="M6 4.5v11l7.5-5.5z"/><rect x="14.2" y="4.5" width="1.8" height="11" rx=".6"/></svg></button>
-          <button id="setOut" class="plain" title="把目前這一格設為出點（O）">出點</button>
-          <button id="clearRange" class="plain" title="清除出入點（X）" hidden>清除</button>
+          <button id="setIn" class="plain" data-title="setInTip" data-text="setIn"></button>
+          <button id="prev" class="icon" data-title="prevTip" data-aria="prev"><svg viewBox="0 0 20 20"><path d="M14 4.5v11L6.5 10z"/><rect x="4" y="4.5" width="1.8" height="11" rx=".6"/></svg></button>
+          <button id="play" class="icon big" data-title="playTip" data-aria="play"><svg viewBox="0 0 20 20"><path class="p" d="M6 3.8v12.4L16.2 10z"/><path class="s" d="M5.5 4h3v12h-3zM11.5 4h3v12h-3z"/></svg></button>
+          <button id="next" class="icon" data-title="nextTip" data-aria="next"><svg viewBox="0 0 20 20"><path d="M6 4.5v11l7.5-5.5z"/><rect x="14.2" y="4.5" width="1.8" height="11" rx=".6"/></svg></button>
+          <button id="setOut" class="plain" data-title="setOutTip" data-text="setOut"></button>
+          <button id="clearRange" class="plain" data-title="clearTip" hidden data-text="clear"></button>
         </div>
         <div class="group right">
           <button id="loop" class="icon" data-loop="off"><svg class="line" viewBox="0 0 20 20"><path d="M4 9V8a2.5 2.5 0 0 1 2.5-2.5H16M13.5 3 16 5.5 13.5 8M16 11v1a2.5 2.5 0 0 1-2.5 2.5H4M6.5 17 4 14.5 6.5 12"/></svg><span id="loopBadge"></span></button>
-          <label id="speedBox" title="播放速度（[ 變慢、] 變快）"><input id="speed" type="range" min="0.1" max="3" step="0.1" value="1" aria-label="播放速度"></label>
-          <button id="speedText" class="plain" title="恢復 1 倍速">1.0×</button>
-          <button id="shoot" class="primary" title="截圖（S）">截圖</button>
+          <label id="speedBox" data-title="speedTip"><input id="speed" type="range" min="0.1" max="3" step="0.1" value="1" data-aria="speed"></label>
+          <button id="speedText" class="plain" data-title="speedReset">1.0×</button>
+          <button id="shoot" class="primary" data-title="captureTip" data-text="capture"></button>
         </div>
       </div>
     </div>
   </section>
 
   <aside>
-    <div class="head"><strong>截圖</strong><span id="count"></span><button id="all" class="plain" hidden>全選</button></div>
+    <div class="head"><strong data-text="captures"></strong><span id="count"></span><button id="all" class="plain" hidden data-text="selectAll"></button></div>
     <div id="grid"></div>
-    <p id="hint">按 S 或「截圖」，畫面會收集在這裡</p>
+    <p id="hint" data-text="hint"></p>
     <footer>
-      <button id="folder" class="plain" title="選擇匯出資料夾">選擇資料夾…</button>
+      <button id="folder" class="plain" data-title="chooseFolderTip" data-text="chooseFolder"></button>
       <div class="row">
-        <select id="format" aria-label="圖片格式"><option value="png">PNG</option><option value="jpg">JPG</option></select>
-        <button id="remove" class="plain danger" disabled>刪除</button>
-        <button id="export" class="primary" disabled>匯出</button>
+        <select id="format" data-aria="format"><option value="png">PNG</option><option value="jpg">JPG</option></select>
+        <button id="remove" class="plain danger" disabled data-text="remove"></button>
+        <button id="export" class="primary" disabled data-text="export"></button>
       </div>
     </footer>
   </aside>
 </main>
-<div id="toast" role="status"></div>
+<script src="i18n.js"></script>
 <script src="renderer.js"></script>
 </body>
 </html>

@@ -2,9 +2,11 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 const [exe, dir] = process.argv.slice(2);
+// 上次的 app 還開著的話會連錯對象
+if (await fetch('http://127.0.0.1:9377/json').then(() => true, () => false)) { console.log('FAIL 連接埠 9377 已被佔用'); process.exit(1); }
 const app = spawn(exe, ['--remote-debugging-port=9377'], { stdio: 'ignore' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-setTimeout(() => { console.log('FAIL 逾時'); app.kill(); process.exit(1); }, 90000);
+setTimeout(() => { console.log('FAIL 逾時'); app.kill('SIGKILL'); process.exit(1); }, 90000);
 let page;
 while (!page) {
   await wait(500);
@@ -29,5 +31,9 @@ for (const f of ['h264_25.mov', 'h264_2997.mp4', 'hevc_60.mp4', 'prores_23976.mo
   if (!ok) fails++;
   console.log(ok ? 'ok  ' : 'FAIL', r);
 }
+// 先清掉截圖，關閉時才不會跳出確認視窗而卡住
+await js(`shots.forEach((s) => { s.selected = true; }); removeSelected()`);
+const closed = new Promise((r) => app.once('exit', r));
 app.kill();
+await Promise.race([closed, wait(5000).then(() => app.kill('SIGKILL'))]);
 process.exit(fails ? 1 : 0);

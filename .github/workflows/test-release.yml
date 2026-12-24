@@ -67,6 +67,9 @@ jobs:
       - name: 出入點與重複播放
         if: always()
         run: npx electron test/loop.js "$PWD/videos" 2>&1 | tee loop.log; grep -q '失敗數 0' loop.log
+      - name: 三種語言
+        if: always()
+        run: npx electron test/lang.js "$PWD/videos" "$PWD/out" 2>&1 | tee lang.log; grep -q '失敗數 0' lang.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "畫面-${{ matrix.os }}", path: out/ui-*.png }
