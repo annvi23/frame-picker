@@ -53,6 +53,7 @@ Mac 需要 macOS 13 以上。不確定是哪一種晶片，可以點左上角「
 - **速度**：0.1 到 3 倍。
 - **時間／影格**：兩種顯示方式隨時切換。點一下左下角的數字可以直接輸入位置（例如 `1:23.5`），按 Enter 跳過去。
 - **出入點**：設好入點和出點後，會在這一段裡一直重播。時間軸上的兩個把手可以直接拖移調整。
+- **輸出 GIF**：設好出入點後按「GIF」，選尺寸和每秒張數，就能把這一段存成 GIF。會存到右側選好的匯出資料夾，GIF 以原速播放。
 - **重複播放**：播完停止、重複同一支影片，或循環左側列表裡的所有影片。
 
 ### 快捷鍵
@@ -65,6 +66,7 @@ Mac 需要 macOS 13 以上。不確定是哪一種晶片，可以點左上角「
 | `↑` `↓` | 上一支／下一支影片 |
 | `S` | 截圖 |
 | `I` `O` `X` | 設入點／設出點／清除 |
+| `G` | 把出入點輸出成 GIF |
 | `L` | 切換重複播放方式 |
 | `[` `]` | 變慢／變快 |
 
@@ -100,6 +102,7 @@ npm start
 mkdir -p /tmp/fp-videos && bash test/make-videos.sh /tmp/fp-videos
 npx electron test/e2e.js /tmp/fp-videos /tmp/fp-out
 npx electron test/loop.js /tmp/fp-videos
+npx electron test/gif.js /tmp/fp-videos /tmp/fp-out
 npx electron test/lang.js /tmp/fp-videos /tmp/fp-out
 ```
 
