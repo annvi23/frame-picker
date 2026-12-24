@@ -1,6 +1,6 @@
 // 用法：electron test/loop.js <測試影片資料夾>　驗證出入點與重複播放
 const { app, dialog, BrowserWindow } = require('electron');
-const dir = process.argv.at(-1);
+const dir = require('path').resolve(process.argv.at(-1));
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 dialog.showMessageBoxSync = () => 0;

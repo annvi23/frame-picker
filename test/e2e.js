@@ -3,7 +3,7 @@ const { app, dialog, nativeImage, BrowserWindow } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const [inDir, outDir] = process.argv.slice(-2);
+const [inDir, outDir] = process.argv.slice(-2).map((p) => path.resolve(p));
 fs.mkdirSync(outDir, { recursive: true });
 dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [outDir] });
 dialog.showMessageBoxSync = () => 0;

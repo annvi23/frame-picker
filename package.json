@@ -1,18 +1,20 @@
 {
   "name": "frame-picker",
   "productName": "FramePicker",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "影片逐格截圖工具",
   "author": "FramePicker",
   "private": true,
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "dist:mac": "electron-builder --mac",
+    "dist:mac": "electron-builder --mac --arm64",
     "dist:win": "electron-builder --win",
     "test": "electron test/e2e.js",
     "setup:mac": "scripts/build-ffmpeg-mac.sh",
-    "setup:win": "scripts/fetch-ffmpeg-win.sh"
+    "setup:win": "scripts/fetch-ffmpeg-win.sh",
+    "dist:mac-intel": "electron-builder --mac --x64 -c.mac.artifactName=FramePicker-mac-intel.dmg",
+    "setup:mac-intel": "scripts/build-ffmpeg-mac.sh x86_64"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -32,20 +34,13 @@
       "en-US"
     ],
     "mac": {
-      "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64"
-          ]
-        }
-      ],
+      "target": "dmg",
       "category": "public.app-category.video",
       "identity": "-",
       "hardenedRuntime": false,
       "extraResources": [
         {
-          "from": "vendor/mac/ffmpeg",
+          "from": "vendor/mac-${arch}/ffmpeg",
           "to": "ffmpeg"
         },
         {

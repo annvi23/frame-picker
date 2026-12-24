@@ -1,0 +1,72 @@
+# 手動執行：下載指定版本的安裝檔，在真正的 Mac（Apple／Intel）與 Windows 上測試
+name: 測試安裝檔
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要測試的版本，例如 v1.1.0
+        required: true
+permissions:
+  contents: read
+jobs:
+  videos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: mkdir videos && bash test/make-videos.sh videos && ls -l videos
+      - uses: actions/upload-artifact@v4
+        with: { name: videos, path: videos }
+  test:
+    needs: videos
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, file: FramePicker-mac-intel.dmg, vendor: mac-x64/ffmpeg }
+          - { os: macos-15, file: FramePicker-mac.dmg, vendor: mac-arm64/ffmpeg }
+          - { os: windows-latest, file: FramePicker-windows-setup.exe, vendor: win/ffmpeg.exe }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      FILE: ${{ matrix.file }}
+      VENDOR: ${{ matrix.vendor }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: videos, path: videos }
+      - run: gh release download "$TAG" -p "$FILE" -D dl
+      - name: 安裝
+        run: |
+          uname -m
+          mkdir -p "vendor/$(dirname "$VENDOR")"
+          if [ "$RUNNER_OS" = macOS ]; then
+            hdiutil attach -nobrowse -mountpoint /tmp/fp "dl/$FILE"
+            cp -R /tmp/fp/FramePicker.app /Applications/
+            APP=/Applications/FramePicker.app
+            cp "$APP/Contents/Resources/ffmpeg" "vendor/$VENDOR"
+            echo "EXE=$APP/Contents/MacOS/FramePicker" >> "$GITHUB_ENV"
+          else
+            powershell -Command "Start-Process -Wait 'dl/$FILE' -ArgumentList '/S'"
+            EXE="$(find "$(cygpath "$LOCALAPPDATA")/Programs" -name FramePicker.exe | head -1)"
+            cp "$(dirname "$EXE")/resources/ffmpeg.exe" "vendor/$VENDOR"
+            echo "EXE=$(cygpath -w "$EXE")" >> "$GITHUB_ENV"
+          fi
+      - name: 安裝後的 app
+        run: node test/smoke.mjs "$EXE" videos
+      - run: npm ci && (test -d node_modules/electron/dist || node node_modules/electron/install.js)
+        if: always()
+      - name: 截圖與匯出
+        if: always()
+        run: npx electron test/e2e.js "$PWD/videos" "$PWD/out" 2>&1 | tee e2e.log; grep -q '失敗數 0' e2e.log
+      - name: 出入點與重複播放
+        if: always()
+        run: npx electron test/loop.js "$PWD/videos" 2>&1 | tee loop.log; grep -q '失敗數 0' loop.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "畫面-${{ matrix.os }}", path: out/ui-*.png }

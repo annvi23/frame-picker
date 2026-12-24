@@ -13,7 +13,7 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 
 const ffmpegPath = app.isPackaged
   ? path.join(process.resourcesPath, isMac ? 'ffmpeg' : 'ffmpeg.exe')
-  : path.join(__dirname, '..', 'vendor', isMac ? 'mac/ffmpeg' : 'win/ffmpeg.exe');
+  : path.join(__dirname, '..', 'vendor', isMac ? `mac-${process.arch}/ffmpeg` : 'win/ffmpeg.exe');
 
 // 所有截圖與預覽檔都放在這個暫存資料夾，關閉 app 就整個刪除
 const TMP_PREFIX = 'frame-picker-';

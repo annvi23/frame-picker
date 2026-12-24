@@ -4,3 +4,4 @@ dist-win/
 成品/
 vendor/
 .DS_Store
+dist-x64/
