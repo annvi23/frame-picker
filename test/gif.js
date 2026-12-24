@@ -83,10 +83,10 @@ app.whenReady().then(async () => {
   ok(await js(`$('gifBox').hidden && /MB/.test($('toast').textContent) && !!$('toast button')`.replace("$('toast button')", "document.querySelector('#toast button')")), '完成後收起並顯示檔案大小');
 
   // 進度與取消；輸出中仍可換影片、截圖
-  // 接成較長的影片，才來得及在輸出途中操作
-  const long = path.join(outDir, 'long.mp4');
-  execFileSync(ffmpeg, ['-v', 'error', '-stream_loop', '9', '-i', path.join(dir, 'hevc_60.mp4'), '-map', '0:v', '-c', 'copy', long]);
-  await js(`openVideo(${JSON.stringify(long)})`); await range(0, 4000);
+  // 接成較長的影片，才來得及在輸出途中操作；用每台電腦都能直接播放的 H.264
+  const long = path.join(outDir, 'long.mov');
+  execFileSync(ffmpeg, ['-v', 'error', '-stream_loop', '29', '-i', path.join(dir, 'h264_25.mov'), '-map', '0:v', '-c', 'copy', long]);
+  await js(`openVideo(${JSON.stringify(long)})`); await range(0, 5000);
   const n = gifs().length;
   await js(`$('gif').click(); $('gifSize').value='0'; $('gifFps').value='25'; $('gifMake').click()`);
   ok(await until(`gifRunning && $('gifBar').value > 0`), '看得到進度');
