@@ -37,6 +37,24 @@ app.whenReady().then(async () => {
   ok(await press(20, 'setOut') === '0,20', '出點設在入點之前 → 兩點仍在');
   ok(await press(150, 'setIn') === '150,199', '入點設在出點之後 → 兩點仍在');
   ok(await js(`$('setIn').classList.contains('set') && $('setOut').classList.contains('set') && !$('range').hidden`), '兩個按鈕與範圍都有標示');
+  // 用滑鼠拖移入點與出點
+  await press(40, 'setIn'); await press(120, 'setOut');
+  const drag = async (side, frame) => {
+    const p = await js(`(() => { const h = document.querySelector('#range b[data-side=${side}]').getBoundingClientRect(), b = $('band').getBoundingClientRect(); return { x: Math.round(h.x + 7), y: Math.round(h.y + 4), to: Math.round(b.x + b.width * ${frame} / lastFrame()) }; })()`);
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y });
+    win.webContents.sendInputEvent({ type: 'mouseDown', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+    for (let i = 1; i <= 6; i++) { win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(p.x + (p.to - p.x) * i / 6), y: p.y, button: 'left', modifiers: ['leftButtonDown'] }); await wait(40); }
+    win.webContents.sendInputEvent({ type: 'mouseUp', x: p.to, y: p.y, button: 'left', clickCount: 1 });
+    await wait(200); await js('settled()');
+    return js('({ in: current.in, out: current.out, frame: shownFrame, paused: video.paused })');
+  };
+  r = await drag('in', 70); ok(Math.abs(r.in - 70) <= 1 && r.out === 120 && r.frame === r.in, `拖移入點 ${JSON.stringify(r)}`);
+  r = await drag('out', 160); ok(Math.abs(r.out - 160) <= 1 && r.frame === r.out, `拖移出點 ${JSON.stringify(r)}`);
+  r = await drag('in', 190); ok(r.in === r.out - 1, `入點不會拖過出點 ${JSON.stringify(r)}`);
+  await js(`current.in = 40; renderRange(); void video.play()`); await wait(300);
+  r = await drag('out', 60); ok(!r.paused && Math.abs(r.out - 60) <= 1, '播放中拖移，放開後繼續播放');
+  r = await watch(1500); ok(r.min >= 40 && r.max <= 62 && r.wraps >= 1, `拖移後照新範圍循環 ${JSON.stringify(r)}`);
+  await js('video.pause()');
   await js(`clearRange(); setLoop('one'); seekTo(lastFrame()-30); settled()`); await js('video.play()'); r = await watch(1800);
   ok(!r.paused && r.min < 20 && r.name === 'h264_25.mov', `重複單支 ${JSON.stringify(r)}`);
   await js(`setLoop('folder'); seekTo(lastFrame()-10); settled()`); await js(`video.play()`);

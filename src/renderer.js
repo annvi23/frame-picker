@@ -161,6 +161,34 @@ function setPoint(side) {
   renderRange();
 }
 
+// 在時間軸上拖移入點或出點，畫面會跟著顯示那一格
+for (const handle of document.querySelectorAll('#range b')) {
+  const side = handle.dataset.side;
+  let resume = false;
+  handle.addEventListener('pointerdown', (e) => {
+    if (!current || e.button !== 0) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('drag');
+    resume = !video.paused;
+    video.pause();
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!current || !handle.hasPointerCapture(e.pointerId)) return;
+    const box = $('band').getBoundingClientRect();
+    const f = Math.round(((e.clientX - box.left) / box.width) * lastFrame());
+    if (side === 'in') current.in = Math.max(0, Math.min(rangeOut() - 1, f));
+    else current.out = Math.min(lastFrame(), Math.max(rangeIn() + 1, f));
+    renderRange();
+    seekTo(current[side]);
+  });
+  handle.addEventListener('lostpointercapture', () => {
+    handle.classList.remove('drag');
+    if (resume) video.play().catch(() => {});
+    resume = false;
+  });
+}
+
 function clearRange() {
   if (!current) return;
   current.in = current.out = null;
