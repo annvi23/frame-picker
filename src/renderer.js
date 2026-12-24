@@ -1,0 +1,601 @@
+const $ = (id) => document.getElementById(id);
+const video = $('video');
+const videos = []; // { id, name, fps, duration, proxied, position }
+let shots = []; // { id, videoId, frame, time, selected, el }
+let current = null;
+let active = null; // 已點選的影片（可能還在載入）
+let browsing = null; // 左側正在看的資料夾
+const loose = []; // 個別開啟的影片檔
+let mode = 'time';
+let folder = null;
+let shownFrame = 0; // 螢幕上實際顯示的影格
+let targetFrame = null; // 正在跳往的影格
+let wasPlaying = false;
+let loadToken = 0;
+
+document.body.classList.toggle('mac', api.isMac);
+
+// ---------- 顯示 ----------
+const pad = (n, l = 2) => String(n).padStart(l, '0');
+function clock(sec) {
+  const ms = Math.round(sec * 1000);
+  return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}.${pad(ms % 1000, 3)}`;
+}
+const label = (frame, fps) => (mode === 'time' ? clock(frame / fps) : `${frame} 格`);
+const lastFrame = () => Number($('seek').max);
+
+function toast(text, action) {
+  const t = $('toast');
+  t.textContent = text;
+  if (action) {
+    const b = document.createElement('button');
+    b.textContent = action.label;
+    b.onclick = action.run;
+    t.append(b);
+  }
+  t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), action ? 6000 : 3500);
+}
+
+function fillTrack(el) {
+  const r = (el.value - el.min) / Math.max(0.001, el.max - el.min);
+  el.style.setProperty('--p', `calc(${r * 100}% + ${7 - r * 14}px)`);
+}
+
+function renderPosition() {
+  if (!current) return;
+  const f = targetFrame ?? shownFrame;
+  $('position').textContent = label(f, current.fps);
+  $('total').textContent = `/ ${label(lastFrame(), current.fps)}`;
+  $('seek').value = f;
+  fillTrack($('seek'));
+}
+
+function renderShots() {
+  const sel = shots.filter((s) => s.selected).length;
+  $('count').textContent = shots.length ? `已選 ${sel}／${shots.length}` : '';
+  $('hint').hidden = shots.length > 0;
+  $('all').hidden = !shots.length;
+  $('all').textContent = sel === shots.length ? '取消全選' : '全選';
+  $('export').disabled = $('remove').disabled = !sel;
+  $('export').textContent = sel ? `匯出 ${sel} 張` : '匯出';
+  for (const s of shots) {
+    s.el.classList.toggle('sel', s.selected);
+    s.el.setAttribute('aria-pressed', s.selected);
+    s.el.querySelector('.cap').textContent = label(s.frame, s.fps);
+  }
+  $('marks').replaceChildren(...shots.filter((s) => s.videoId === current?.id).map((s) => {
+    const i = document.createElement('i');
+    i.style.left = `${(s.frame / Math.max(1, lastFrame())) * 100}%`;
+    return i;
+  }));
+}
+
+// ---------- 影片 ----------
+function frameShown(time) {
+  shownFrame = Math.max(0, Math.min(lastFrame(), Math.round(time * current.fps)));
+  if (!video.seeking && !seekQueued) {
+    // 聲音比畫面長時，估計的總格數會偏多；跳到結尾就能得知真正的最後一格
+    if (targetFrame === lastFrame() && shownFrame < targetFrame) {
+      $('seek').max = shownFrame;
+      renderShots();
+      renderRange();
+    }
+    targetFrame = null;
+  }
+  renderPosition();
+  loopRange();
+}
+
+// ---------- 出入點與重複播放 ----------
+// 出入點記在影片上，切換影片再回來還在。只設一邊時，另一邊就是影片頭或尾
+const hasRange = () => current && (current.in != null || current.out != null);
+const rangeIn = () => current.in ?? 0;
+const rangeOut = () => Math.min(current.out ?? lastFrame(), lastFrame());
+
+function loopRange() {
+  if (hasRange() && !video.paused && targetFrame === null && shownFrame >= rangeOut()) seekTo(rangeIn());
+}
+
+function renderRange() {
+  const on = !!hasRange();
+  $('range').hidden = $('clearRange').hidden = !on;
+  $('setIn').classList.toggle('set', on && current.in != null);
+  $('setOut').classList.toggle('set', on && current.out != null);
+  if (!on) return;
+  const max = Math.max(1, lastFrame());
+  $('range').style.left = `${(rangeIn() / max) * 100}%`;
+  $('range').style.right = `${100 - (rangeOut() / max) * 100}%`;
+}
+
+function setPoint(side) {
+  if (!current) return;
+  const f = targetFrame ?? shownFrame;
+  const other = side === 'in' ? 'out' : 'in';
+  current[side] = f;
+  // 入點必須在出點之前，否則以剛設定的為準
+  if (current[other] != null && current.in >= current.out) current[other] = null;
+  renderRange();
+}
+
+function clearRange() {
+  if (!current) return;
+  current.in = current.out = null;
+  renderRange();
+}
+
+const LOOPS = { off: ['', '播完停止'], one: ['1', '重複播放這支影片'], folder: ['≡', '循環播放列表裡的影片'] };
+let loopMode = 'off';
+function setLoop(next, quiet) {
+  loopMode = next;
+  $('loop').dataset.loop = next;
+  $('loopBadge').textContent = LOOPS[next][0];
+  $('loop').title = `${LOOPS[next][1]}（L 切換）`;
+  $('loop').setAttribute('aria-label', LOOPS[next][1]);
+  if (!quiet) toast(LOOPS[next][1]);
+}
+const nextLoop = () => setLoop({ off: 'one', one: 'folder', folder: 'off' }[loopMode]);
+
+function replayFrom(frame) {
+  seekTo(frame);
+  video.play().catch(() => {});
+}
+
+video.addEventListener('ended', () => {
+  if (!current) return;
+  if (hasRange()) replayFrom(rangeIn());
+  else if (loopMode === 'one') replayFrom(0);
+  else if (loopMode === 'folder') playNextInList();
+});
+
+async function playNextInList() {
+  const files = [...$('list').querySelectorAll('[data-path]')].map((el) => el.dataset.path);
+  const start = files.indexOf(active?.path);
+  const token = openToken;
+  // 讀不到的檔案就跳過，最多繞一圈
+  for (let i = 1; i <= files.length; i++) {
+    const file = files[(start + i) % files.length];
+    if (file === active?.path) break;
+    const before = openToken;
+    if (i === 1 && before !== token) return;
+    const ok = await openVideo(file, true);
+    if (openToken !== before + 1) return; // 使用者自己點了別支
+    if (ok) { replayFrom(hasRange() ? rangeIn() : 0); return; }
+  }
+  if (current) replayFrom(0);
+}
+
+function currentImage() {
+  const image = new VideoFrame(video);
+  return { image, time: image.timestamp / 1e6 };
+}
+
+// 每當新畫面真正顯示時記下它的影格編號，截圖標示才會和畫面一致
+function watchFrames() {
+  video.requestVideoFrameCallback((_now, meta) => {
+    if (current) {
+      frameShown(meta.mediaTime);
+    }
+    watchFrames();
+  });
+}
+watchFrames();
+
+let seekQueued = false;
+let settleTimer;
+function seekTo(frame) {
+  if (!current) return;
+  targetFrame = Math.max(0, Math.min(lastFrame(), frame));
+  renderPosition();
+  if (video.seeking) { seekQueued = true; return; }
+  // 對準影格中間，避免落在兩格交界
+  video.currentTime = (targetFrame + 0.5) / current.fps;
+}
+video.addEventListener('seeked', () => {
+  if (seekQueued) {
+    seekQueued = false;
+    if (targetFrame !== null) seekTo(targetFrame);
+    return;
+  }
+  // 跳到同一格時不會有新畫面通知，稍等後直接核對目前畫面
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => {
+    if (!current || targetFrame === null || video.seeking) return;
+    const { image, time } = currentImage();
+    image.close();
+    frameShown(time);
+  }, 120);
+});
+
+function step(n) {
+  video.pause();
+  seekTo((targetFrame ?? shownFrame) + n);
+}
+
+function togglePlay() {
+  if (!current) return;
+  if (video.paused) video.play().catch(() => {}); else video.pause();
+}
+video.addEventListener('play', () => {
+  if (!video.seeking) targetFrame = null;
+  const at = targetFrame ?? shownFrame;
+  if (hasRange() && (at < rangeIn() || at >= rangeOut())) seekTo(rangeIn());
+  document.body.classList.add('playing');
+});
+video.addEventListener('pause', () => document.body.classList.remove('playing'));
+
+function setSpeed(v) {
+  const s = Math.max(0.1, Math.min(3, Math.round(v * 10) / 10));
+  video.defaultPlaybackRate = video.playbackRate = s;
+  $('speed').value = s;
+  fillTrack($('speed'));
+  $('speedText').textContent = `${s.toFixed(1)}×`;
+}
+
+function tryLoad(url) {
+  return new Promise((resolve) => {
+    const finish = (ok) => {
+      video.removeEventListener('loadeddata', good);
+      video.removeEventListener('error', bad);
+      resolve(ok);
+    };
+    const good = () => finish(video.videoWidth > 0);
+    const bad = () => finish(false);
+    video.addEventListener('loadeddata', good);
+    video.addEventListener('error', bad);
+    video.src = url;
+  });
+}
+
+function setBusy(text, value) {
+  $('busy').hidden = !text;
+  $('busyText').textContent = text || '';
+  $('busyBar').value = value || 0;
+}
+
+async function showVideo(v) {
+  if (current) current.position = targetFrame ?? shownFrame;
+  const token = ++loadToken;
+  current = null;
+  targetFrame = null;
+  seekQueued = false;
+  video.pause();
+  $('empty').hidden = true;
+  $('controls').classList.add('off');
+  active = v;
+  $('title').textContent = v.name;
+  markActive();
+  api.cancelProxy(v.id);
+  setBusy(null);
+
+  let ok = !v.proxied && await tryLoad(`app://local/video/${v.id}`);
+  if (token !== loadToken) return;
+  if (!ok) {
+    v.proxied = true;
+    video.removeAttribute('src');
+    video.load();
+    setBusy('正在準備預覽（截圖仍會使用原始畫質）', v.progress);
+    ok = await api.makeProxy(v.id);
+    if (token !== loadToken) return;
+    ok = ok && await tryLoad(`app://local/proxy/${v.id}`);
+    if (token !== loadToken) return;
+    setBusy(null);
+    if (!ok) { v.proxied = false; toast(`「${v.name}」無法播放`); return; }
+  }
+  const duration = Number.isFinite(video.duration) ? video.duration : v.duration;
+  $('seek').max = Math.max(0, Math.round(duration * v.fps) - 1);
+  current = v;
+  shownFrame = 0;
+  setSpeed(Number($('speed').value));
+  $('controls').classList.remove('off');
+  seekTo(v.position || 0);
+  renderShots();
+  renderRange();
+  return true;
+}
+api.onProxyProgress((id, p) => {
+  const v = videos.find((x) => x.id === id);
+  if (v) v.progress = p;
+  if (!$('busy').hidden && active?.id === id) $('busyBar').value = p;
+});
+
+let openToken = 0;
+async function openVideo(file, fromStart) {
+  const token = ++openToken;
+  const v = await api.addVideo(file);
+  if (token !== openToken) return;
+  if (v.error) { toast(v.error); return; }
+  let known = videos.find((x) => x.id === v.id);
+  if (!known) videos.push(known = v);
+  if (fromStart) known.position = 0;
+  return known === active ? !!current : showVideo(known);
+}
+
+// ---------- 左側列表 ----------
+const baseName = (p) => p.split(/[\\/]/).pop();
+const shortClock = (sec) => {
+  const s = Math.round(sec);
+  const m = Math.floor(s / 60);
+  return m >= 60 ? `${Math.floor(m / 60)}:${pad(m % 60)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+};
+
+// 捲到看得見的影片才做縮圖
+const thumbs = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    thumbs.unobserve(e.target);
+    fillThumb(e.target);
+  }
+}, { root: $('list'), rootMargin: '150px' });
+
+async function fillThumb(el) {
+  const r = await api.thumb(el.dataset.path);
+  const note = el.querySelector('small');
+  if (r.cloud) note.textContent = '在雲端，點選後下載';
+  else if (r.error) note.textContent = '無法讀取';
+  else {
+    note.textContent = r.duration ? shortClock(r.duration) : '';
+    if (r.url) {
+      const img = new Image();
+      img.src = r.url;
+      img.alt = '';
+      el.querySelector('.thumb').replaceChildren(img);
+    }
+  }
+}
+
+function makeItem(entry, isFolder) {
+  const el = document.createElement('button');
+  el.className = 'item';
+  el.title = entry.name;
+  el.innerHTML = isFolder
+    ? '<svg class="dir" viewBox="0 0 20 20" fill="currentColor"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h4l2 2h7A1.5 1.5 0 0 1 18 7.5v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 14.5z"/></svg><span class="text"><span class="name"></span></span>'
+    : '<span class="thumb"></span><span class="text"><span class="name"></span><small></small></span>';
+  el.querySelector('.name').textContent = entry.name;
+  if (isFolder) el.onclick = () => browse(entry.path);
+  else {
+    el.dataset.path = entry.path;
+    el.onclick = () => openVideo(entry.path);
+    thumbs.observe(el);
+  }
+  return el;
+}
+
+function markActive() {
+  for (const el of $('list').querySelectorAll('[data-path]')) {
+    const on = el.dataset.path === active?.path;
+    el.classList.toggle('on', on);
+    if (on) el.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function renderList(title, folders, files) {
+  thumbs.disconnect();
+  $('browser').hidden = $('toggle').hidden = false;
+  $('up').hidden = !browsing?.parent;
+  $('where').textContent = $('where').title = title;
+  $('list').replaceChildren(...folders.map((f) => makeItem(f, true)), ...files.map((f) => makeItem(f, false)));
+  if (!folders.length && !files.length) {
+    const p = document.createElement('p');
+    p.className = 'none';
+    p.textContent = '這個資料夾沒有影片';
+    $('list').append(p);
+  }
+  $('list').scrollTop = 0;
+  markActive();
+}
+
+let browseToken = 0;
+async function browse(folder) {
+  const token = ++browseToken;
+  const r = await api.listFolder(folder);
+  if (token !== browseToken) return;
+  if (r.error) { toast(r.error); return; }
+  browsing = r;
+  renderList(r.name, r.folders, r.files);
+  // 還沒開任何影片時，直接載入第一支
+  if (!active && r.files.length) await openVideo(r.files[0].path);
+}
+
+async function openPaths(paths) {
+  if (!paths.length) return;
+  const { folders, files } = await api.splitPaths(paths);
+  if (folders.length) { await browse(folders[0]); return; }
+  if (!files.length) return;
+  for (const f of files) if (!loose.some((x) => x.path === f)) loose.push({ path: f, name: baseName(f) });
+  browseToken++;
+  browsing = null;
+  renderList('開啟的影片', [], loose);
+  await openVideo(files[0]);
+}
+
+function neighbour(n) {
+  const items = [...$('list').querySelectorAll('[data-path]')];
+  const i = items.findIndex((el) => el.dataset.path === active?.path);
+  items[i < 0 ? 0 : i + n]?.click();
+}
+
+// ---------- 截圖 ----------
+const settled = () => new Promise((resolve) => {
+  if (!video.seeking && !seekQueued && targetFrame === null) return resolve();
+  const limit = Date.now() + 3000;
+  const check = () => ((!video.seeking && !seekQueued && targetFrame === null) || Date.now() > limit ? resolve() : setTimeout(check, 8));
+  check();
+});
+
+function snapshot(image, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  c.getContext('2d').drawImage(image, 0, 0, w, h);
+  return c;
+}
+
+async function shoot() {
+  if (!current) return;
+  if (video.paused) await settled();
+  const v = current;
+  if (!v) return;
+  // VideoFrame 同時帶有畫面與時間戳，播放中截圖時編號才不會和畫面錯開
+  const { image, time } = currentImage();
+  const frame = Math.max(0, Math.min(lastFrame(), Math.round(time * v.fps)));
+  const w = video.videoWidth;
+  const h = video.videoHeight;
+  const full = v.proxied ? null : snapshot(image, w, h);
+  const scale = Math.min(1, 320 / w);
+  const thumb = snapshot(image, Math.round(w * scale), Math.round(h * scale));
+  image.close();
+  $('flash').animate([{ opacity: 0.55 }, { opacity: 0 }], 160);
+
+  const el = document.createElement('button');
+  el.className = 'shot saving';
+  el.title = `${v.name}\n點一下選取，點兩下回到這一格`;
+  el.innerHTML = '<span class="pic"><span class="tick">✓</span></span><span class="cap"></span>';
+  el.querySelector('.pic').prepend(thumb);
+  const shot = { id: null, videoId: v.id, frame, fps: v.fps, selected: true, el };
+  el.onclick = () => { shot.selected = !shot.selected; renderShots(); };
+  el.ondblclick = async () => {
+    const target = videos.find((x) => x.id === shot.videoId);
+    if (target !== current) { target.position = shot.frame; await showVideo(target); }
+    video.pause();
+    seekTo(shot.frame);
+  };
+  shots.push(shot);
+  $('grid').append(el);
+  renderShots();
+  el.scrollIntoView({ block: 'nearest' });
+
+  shot.saved = (async () => {
+    try {
+      const blob = full && await new Promise((r) => full.toBlob(r, 'image/png'));
+      if (full && !blob) throw new Error('empty');
+      shot.id = await api.saveShot({ videoId: v.id, frame, time: frame / v.fps, data: blob && await blob.arrayBuffer() });
+    } catch { shot.id = null; }
+    el.classList.remove('saving');
+    if (!shot.id) {
+      shots = shots.filter((s) => s !== shot);
+      el.remove();
+      renderShots();
+      toast('這張截圖沒有存成功，請再試一次');
+    }
+  })();
+  await shot.saved;
+}
+
+function toggleAll() {
+  const on = !shots.every((s) => s.selected);
+  shots.forEach((s) => { s.selected = on; });
+  renderShots();
+}
+
+async function removeSelected() {
+  const gone = shots.filter((s) => s.selected);
+  if (!gone.length) return;
+  shots = shots.filter((s) => !s.selected);
+  gone.forEach((s) => s.el.remove());
+  renderShots();
+  await Promise.all(gone.map((s) => s.saved));
+  await api.deleteShots(gone.map((s) => s.id).filter(Boolean));
+}
+
+async function pickFolder() {
+  const f = await api.chooseFolder(folder);
+  if (f) {
+    folder = f;
+    $('folder').textContent = `匯出到：${f.split(/[\\/]/).pop() || f}`;
+    $('folder').title = f;
+  }
+  return !!f;
+}
+
+let exporting = false;
+async function exportSelected() {
+  const picked = shots.filter((s) => s.selected);
+  if (!picked.length || exporting) return;
+  exporting = true;
+  try {
+    if (!folder && !(await pickFolder())) return;
+    $('export').disabled = true;
+    $('export').textContent = '匯出中…';
+    await Promise.all(picked.map((s) => s.saved));
+    const target = folder;
+    const r = await api.exportShots({ ids: picked.map((s) => s.id).filter(Boolean), folder: target, format: $('format').value });
+    if (r.error) toast(`匯出了 ${r.done} 張後失敗：${r.error}`);
+    else toast(`已匯出 ${r.done} 張`, { label: '打開資料夾', run: () => api.openFolder(target) });
+  } finally {
+    exporting = false;
+    renderShots();
+  }
+}
+
+// ---------- 操作 ----------
+$('open').onclick = $('emptyFile').onclick = async () => openPaths(await api.chooseVideos());
+$('openFolder').onclick = $('emptyFolder').onclick = async () => openPaths(await api.chooseBrowse());
+$('up').onclick = () => browse(browsing.parent);
+$('toggle').onclick = () => { $('browser').hidden = !$('browser').hidden; };
+$('play').onclick = togglePlay;
+video.onclick = togglePlay;
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+$('setIn').onclick = () => setPoint('in');
+$('setOut').onclick = () => setPoint('out');
+$('clearRange').onclick = clearRange;
+$('loop').onclick = nextLoop;
+$('shoot').onclick = shoot;
+$('speed').oninput = (e) => setSpeed(Number(e.target.value));
+$('speedText').onclick = () => setSpeed(1);
+$('all').onclick = toggleAll;
+$('remove').onclick = removeSelected;
+$('export').onclick = exportSelected;
+$('folder').onclick = pickFolder;
+
+$('seek').addEventListener('pointerdown', () => { wasPlaying = !video.paused; video.pause(); });
+$('seek').addEventListener('input', (e) => seekTo(Number(e.target.value)));
+$('seek').addEventListener('change', () => { if (wasPlaying) video.play().catch(() => {}); wasPlaying = false; });
+
+document.querySelectorAll('[data-mode]').forEach((b) => {
+  b.onclick = () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
+    renderPosition();
+    renderShots();
+  };
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT') return;
+  const actions = {
+    Space: togglePlay,
+    ArrowLeft: () => step(e.shiftKey ? -Math.round(current.fps) : -1),
+    ArrowRight: () => step(e.shiftKey ? Math.round(current.fps) : 1),
+    ArrowUp: () => neighbour(-1),
+    ArrowDown: () => neighbour(1),
+    KeyS: () => { if (!e.repeat) shoot(); },
+    KeyI: () => setPoint('in'),
+    KeyO: () => setPoint('out'),
+    KeyX: clearRange,
+    KeyL: nextLoop,
+    BracketLeft: () => setSpeed(video.playbackRate - 0.1),
+    BracketRight: () => setSpeed(video.playbackRate + 0.1),
+  };
+  const run = actions[e.code];
+  if (!run || !(current || (active && e.code.startsWith('Arrow') && /Up|Down/.test(e.code)))) return;
+  e.preventDefault();
+  run();
+}, true);
+// 空白鍵固定用來播放，不觸發目前聚焦的按鈕
+window.addEventListener('keyup', (e) => { if (e.code === 'Space' && current && e.target.tagName !== 'SELECT') e.preventDefault(); }, true);
+
+window.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drag'); });
+window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drag'); });
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  document.body.classList.remove('drag');
+  openPaths([...e.dataTransfer.files].map(api.pathOf).filter(Boolean));
+});
+api.onOpenFiles(openPaths);
+api.onCommand((c) => ({ export: exportSelected, 'select-all': toggleAll, delete: removeSelected })[c]?.());
+renderShots();
+setSpeed(1);
+setLoop('off', true);
