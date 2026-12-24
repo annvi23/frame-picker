@@ -24,8 +24,19 @@ app.whenReady().then(async () => {
   ok(r.min >= 50 && r.max <= 69 && r.wraps >= 5, `3× 範圍循環 ${JSON.stringify(r)}`);
   await js(`clearRange(); seekTo(lastFrame()-20); settled()`); await js(`setPoint('in'); video.play()`); r = await watch(2000);
   ok(r.min >= 170 && r.wraps >= 2, `只設入點，循環到片尾 ${JSON.stringify(r)}`);
-  await js(`video.pause(); clearRange(); seekTo(30); settled()`); await js(`setPoint('out'); seekTo(80); settled()`); await js(`setPoint('in')`);
-  ok(await js(`current.in===80 && current.out===null`), '入點晚於出點時以新的為準');
+  // 出入點永遠成對，用真正的按鈕測
+  const press = async (frame, id) => { await js(`video.pause(); seekTo(${frame}); settled()`); await js(`$('${id}').click()`); return js(`[current.in, current.out].join()`); };
+  await js('video.pause(); clearRange()');
+  ok(await press(80, 'setOut') === '0,80', '只按出點 → 入點自動在片頭');
+  await js('clearRange()');
+  ok(await press(40, 'setIn') === '40,199', '只按入點 → 出點自動在片尾');
+  ok(await press(40, 'setOut') === '40,199', '同一格按出點 → 入點保留');
+  ok(await press(90, 'setOut') === '40,90', '再按出點 → 入點保留');
+  ok(await press(120, 'setOut') === '40,120', '出點往後移 → 入點保留');
+  ok(await press(60, 'setIn') === '60,120', '入點往後移 → 出點保留');
+  ok(await press(20, 'setOut') === '0,20', '出點設在入點之前 → 兩點仍在');
+  ok(await press(150, 'setIn') === '150,199', '入點設在出點之後 → 兩點仍在');
+  ok(await js(`$('setIn').classList.contains('set') && $('setOut').classList.contains('set') && !$('range').hidden`), '兩個按鈕與範圍都有標示');
   await js(`clearRange(); setLoop('one'); seekTo(lastFrame()-30); settled()`); await js('video.play()'); r = await watch(1800);
   ok(!r.paused && r.min < 20 && r.name === 'h264_25.mov', `重複單支 ${JSON.stringify(r)}`);
   await js(`setLoop('folder'); seekTo(lastFrame()-10); settled()`); await js(`video.play()`);
@@ -34,6 +45,31 @@ app.whenReady().then(async () => {
   ok(names.join() === ['h264_25.mov', 'h264_2997.mp4', 'hevc_60.mp4', 'prores_23976.mov', 'h264_25.mov', 'h264_2997.mp4'].join(), `資料夾循環 ${names.join(' → ')}`);
   await js(`setLoop('off'); seekTo(lastFrame()-10); settled()`); await js('video.play()'); await wait(1200);
   ok(await js('video.paused'), '播完停止');
+  // 手動輸入位置（用真正的滑鼠與鍵盤事件）
+  const type = async (text, key = 'Enter') => {
+    const p = await js(`(() => { const r = $('position').getBoundingClientRect(); return { x: Math.round(r.x + 20), y: Math.round(r.y + 10) }; })()`);
+    for (const t of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type: t, ...p, button: 'left', clickCount: 1 });
+    await wait(100);
+    for (const c of text) win.webContents.sendInputEvent({ type: 'char', keyCode: c });
+    await wait(100);
+    for (const t of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type: t, keyCode: key });
+    await js('settled()'); await wait(200);
+    return js(`({ frame: shownFrame, text: $('position').value, editing, shots: shots.length })`);
+  };
+  win.focus();
+  win.webContents.focus();
+  await js(`openVideo(${JSON.stringify(require('path').join(dir, 'h264_2997.mp4'))})`);
+  await js(`document.querySelector('[data-mode=time]').click()`);
+  for (const [text, shown] of [['5.3', '00:00:05.3'], ['0:02.7', '00:00:02.7'], ['00:00:04', '00:00:04.0']]) {
+    r = await type(text);
+    ok(r.text === shown && !r.editing, `輸入 ${text} → ${r.text}（${r.frame} 格）`);
+  }
+  const at = r.frame;
+  r = await type('abc'); ok(r.frame === at && r.text === '00:00:04.0', '亂打不會跳走');
+  r = await type('1.0', 'Escape'); ok(r.frame === at, 'Esc 取消');
+  r = await type('99:00'); ok(r.frame === await js('lastFrame()'), '超過片長就到最後一格');
+  await js(`document.querySelector('[data-mode=frame]').click()`);
+  r = await type('123'); ok(r.frame === 123 && r.text === '123 格' && r.shots === 0, `影格輸入 123 → ${r.text}`);
   for (const w of [1440, 1100, 980]) { win.setSize(w, 700); await wait(300);
     ok(await js(`$('controls').scrollWidth <= $('controls').clientWidth && $('shoot').getBoundingClientRect().right <= $('controls').getBoundingClientRect().right`), `視窗寬 ${w} 控制列沒有超出`); }
   console.log('失敗數', fails); win.close();

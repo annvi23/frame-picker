@@ -70,7 +70,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .group { display: flex; align-items: center; gap: 6px; }
 .group.left, .group.right { flex: 1; min-width: 0; white-space: nowrap; }
 .group.right { justify-content: flex-end; }
-#position { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#position { font: inherit; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: inherit; width: 92px; height: 26px; flex: none; margin-left: -6px; padding: 0 5px; border: 1px solid transparent; border-radius: 6px; background: none; user-select: text; cursor: text; }
+#position:hover { background: var(--fill); }
+#position:focus { background: var(--panel); border-color: var(--accent); outline: none; }
 #total { color: var(--dim); font-variant-numeric: tabular-nums; }
 .segment { display: flex; background: var(--fill); border-radius: 7px; padding: 2px; margin-left: 6px; }
 .segment button { height: 22px; padding: 0 9px; background: none; color: var(--dim); border-radius: 5px; }

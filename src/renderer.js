@@ -17,9 +17,10 @@ document.body.classList.toggle('mac', api.isMac);
 
 // ---------- 顯示 ----------
 const pad = (n, l = 2) => String(n).padStart(l, '0');
+// 顯示到小數一位；無條件捨去，才不會顯示出還沒到的時間
 function clock(sec) {
-  const ms = Math.round(sec * 1000);
-  return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}.${pad(ms % 1000, 3)}`;
+  const t = Math.floor(sec * 10 + 1e-6);
+  return `${pad(Math.floor(t / 36000))}:${pad(Math.floor(t / 600) % 60)}:${pad(Math.floor(t / 10) % 60)}.${t % 10}`;
 }
 const label = (frame, fps) => (mode === 'time' ? clock(frame / fps) : `${frame} 格`);
 const lastFrame = () => Number($('seek').max);
@@ -46,10 +47,44 @@ function fillTrack(el) {
 function renderPosition() {
   if (!current) return;
   const f = targetFrame ?? shownFrame;
-  $('position').textContent = label(f, current.fps);
+  if (!editing) $('position').value = label(f, current.fps);
   $('total').textContent = `/ ${label(lastFrame(), current.fps)}`;
   $('seek').value = f;
   fillTrack($('seek'));
+}
+
+// ---------- 手動輸入時間或影格 ----------
+let editing = false;
+
+// 時間可以寫成 83.5、1:23.5 或 0:01:23.5；影格寫數字就好。看不懂就回傳 null
+function parsePosition(text, fps) {
+  const t = text.normalize('NFKC').replace(/[\s格]/g, '');
+  if (mode === 'frame') return /^\d+$/.test(t) ? Number(t) : null;
+  if (!/^(\d+:){0,2}(\d+\.?\d*|\.\d+)$/.test(t)) return null;
+  const sec = t.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+  return Math.ceil(sec * fps - 1e-6);
+}
+
+function startEdit() {
+  if (!current || editing) return;
+  video.pause();
+  editing = true;
+  const el = $('position');
+  if (mode === 'frame') el.value = String(targetFrame ?? shownFrame);
+  el.dataset.before = el.value;
+  el.select();
+}
+
+function endEdit(apply) {
+  if (!editing) return;
+  editing = false;
+  const el = $('position');
+  const changed = el.value !== el.dataset.before;
+  const frame = apply && changed && current ? parsePosition(el.value, current.fps) : null;
+  if (apply && changed && frame === null) toast(mode === 'time' ? '時間請輸入像 1:23.5 這樣的格式' : '影格請輸入數字');
+  el.blur();
+  if (frame !== null) seekTo(frame);
+  else renderPosition();
 }
 
 function renderShots() {
@@ -89,7 +124,7 @@ function frameShown(time) {
 }
 
 // ---------- 出入點與重複播放 ----------
-// 出入點記在影片上，切換影片再回來還在。只設一邊時，另一邊就是影片頭或尾
+// 出入點記在影片上，切換影片再回來還在
 const hasRange = () => current && (current.in != null || current.out != null);
 const rangeIn = () => current.in ?? 0;
 const rangeOut = () => Math.min(current.out ?? lastFrame(), lastFrame());
@@ -109,13 +144,20 @@ function renderRange() {
   $('range').style.right = `${100 - (rangeOut() / max) * 100}%`;
 }
 
+// 入點和出點永遠成對：設了一邊，另一邊沒設過或順序顛倒時，就補到影片的頭或尾
 function setPoint(side) {
   if (!current) return;
   const f = targetFrame ?? shownFrame;
-  const other = side === 'in' ? 'out' : 'in';
-  current[side] = f;
-  // 入點必須在出點之前，否則以剛設定的為準
-  if (current[other] != null && current.in >= current.out) current[other] = null;
+  let from = side === 'in' ? f : rangeIn();
+  let to = side === 'out' ? f : rangeOut();
+  if (side === 'in' && f > to) to = lastFrame();
+  if (side === 'out' && f < from) from = 0;
+  if (from >= to) {
+    toast('入點和出點不能在同一格，請先移動到別的位置');
+    return;
+  }
+  current.in = from;
+  current.out = to;
   renderRange();
 }
 
@@ -538,6 +580,17 @@ $('play').onclick = togglePlay;
 video.onclick = togglePlay;
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
+$('position').addEventListener('focus', startEdit);
+// 第一次點下去時全選，直接打字就會取代；再點一次才是移動游標
+let freshClick = false;
+$('position').addEventListener('mousedown', () => { freshClick = !editing; });
+$('position').addEventListener('click', () => { if (freshClick && editing) $('position').select(); });
+$('position').addEventListener('blur', () => endEdit(true));
+$('position').addEventListener('keydown', (e) => {
+  if (e.isComposing) return;
+  if (e.key === 'Enter') endEdit(true);
+  if (e.key === 'Escape') endEdit(false);
+});
 $('setIn').onclick = () => setPoint('in');
 $('setOut').onclick = () => setPoint('out');
 $('clearRange').onclick = clearRange;
@@ -564,7 +617,7 @@ document.querySelectorAll('[data-mode]').forEach((b) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT') return;
+  if (editing || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT') return;
   const actions = {
     Space: togglePlay,
     ArrowLeft: () => step(e.shiftKey ? -Math.round(current.fps) : -1),
@@ -585,7 +638,7 @@ window.addEventListener('keydown', (e) => {
   run();
 }, true);
 // 空白鍵固定用來播放，不觸發目前聚焦的按鈕
-window.addEventListener('keyup', (e) => { if (e.code === 'Space' && current && e.target.tagName !== 'SELECT') e.preventDefault(); }, true);
+window.addEventListener('keyup', (e) => { if (e.code === 'Space' && current && !editing && e.target.tagName !== 'SELECT') e.preventDefault(); }, true);
 
 window.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drag'); });
 window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drag'); });
@@ -595,7 +648,11 @@ window.addEventListener('drop', (e) => {
   openPaths([...e.dataTransfer.files].map(api.pathOf).filter(Boolean));
 });
 api.onOpenFiles(openPaths);
-api.onCommand((c) => ({ export: exportSelected, 'select-all': toggleAll, delete: removeSelected })[c]?.());
+api.onCommand((c) => {
+  // 正在輸入時，全選指的是輸入框裡的文字，也不能誤刪截圖
+  if (editing) { if (c === 'select-all') $('position').select(); return; }
+  ({ export: exportSelected, 'select-all': toggleAll, delete: removeSelected })[c]?.();
+});
 renderShots();
 setSpeed(1);
 setLoop('off', true);

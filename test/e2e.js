@@ -77,7 +77,7 @@ app.whenReady().then(async () => {
   await new Promise((r) => setTimeout(r, 500));
   await shotUI('ui-time.png');
   await js(`document.querySelector('[data-mode=frame]').click()`);
-  ok(/格/.test(await js(`$('position').textContent`)), '切換成影格顯示');
+  ok(/格/.test(await js(`$('position').value`)), '切換成影格顯示');
   await js(`shots[0].el.click(); shots[3].el.click()`);
   await shotUI('ui-frame.png');
   ok(await js(`shots.filter(s=>s.selected).length`) === expected.length - 2, '取消選取 2 張');
